@@ -1,4 +1,4 @@
-# Decisions
+Shrikant Sharma's reasons, drafted with Claude
 
 ## Who decides the score
 

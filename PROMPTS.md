@@ -86,3 +86,19 @@ Say in docs/data.md what was left out and why: 362 rows for the user agent, 4,66
 ```
 
 Removed November after the user-agent filter, documented the overlap and checked the July-only test totals.
+
+## 2026-12-27 20:14 EST
+
+```text
+I have signed in to Cloudflare and I'm on Workers Free. Run the Llama benchmark now, then do step 4. I'll judge the 100 rows tomorrow, so leave that part of the report open. Stop after step 4.
+```
+
+Resumed the frozen benchmark and left the label review open for the author.
+
+## 2026-12-27 20:14 EST
+
+```text
+In DECISIONS.md, change the first line to "Shrikant Sharma's reasons, drafted with Claude".
+```
+
+Updated the first line of DECISIONS.md.
