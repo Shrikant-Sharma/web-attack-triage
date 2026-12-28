@@ -93,7 +93,7 @@ Removed November after the user-agent filter, documented the overlap and checked
 I have signed in to Cloudflare and I'm on Workers Free. Run the Llama benchmark now, then do step 4. I'll judge the 100 rows tomorrow, so leave that part of the report open. Stop after step 4.
 ```
 
-Resumed the frozen benchmark and left the label review open for the author.
+Completed the frozen benchmark, left label review open, and exported, tested and timed the Worker scorer.
 
 ## 2026-12-27 20:14 EST
 

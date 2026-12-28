@@ -1,7 +1,14 @@
 import { routeAgentRequest } from "agents";
 import { AIChatAgent } from "@cloudflare/ai-chat";
 
+import weights from "./weights.bin";
+import model from "./model.json";
+import { createScorer } from "./score";
+
 export class ChatAgent extends AIChatAgent<Env> {
+  // No public method or remote call is needed for local scoring.
+  static readonly scoreRequest = createScorer(new Int8Array(weights), model);
+
   maxPersistedMessages = 100;
 
   async onChatMessage() {
