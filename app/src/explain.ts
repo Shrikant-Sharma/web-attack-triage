@@ -25,16 +25,30 @@ function mask(text: string) {
     .replace(/[\w.+-]+@[\w.-]+\.\w+|\b(?:\d{1,3}\.){3}\d{1,3}\b|[\w+/=-]{32,}|\d{9,}/g, hide);
 }
 
+// Count the method and ellipsis in the 600 characters and keep Unicode pairs intact.
+function excerpt(row: Scored, text: string) {
+  const method = row.method ?? "";
+  const prefix = method ? (method.length > 32 ? method.slice(0, 31) + "…" : method) + " " : "";
+  const room = 600 - prefix.length;
+  const chars = Array.from(text);
+  if (chars.length <= room) return prefix + text;
+  const mark = row.spans[0]?.start ?? 0;
+  const focus = Array.from(text.slice(0, mark)).length;
+  const start = Math.max(0, Math.min(focus - Math.floor(room / 2), chars.length - room + 1));
+  const dots = start ? "…" : "";
+  return prefix + dots + chars.slice(start, start + room - dots.length).join("");
+}
+
+const fragment = (value: string) => Array.from(value).slice(0, 40).join("");
+
 export function inputFor(rows: Scored[]) {
   if (!rows.length || rows.length > 5) throw Error("Expected one to five requests");
   const list = rows.map(row => {
     const text = mask(row.text);
-    // A long request is cut around its evidence.
-    const from = Math.max(0, Math.min(...row.spans.map(s => s.start), text.length) - 300);
     return {
       line: row.line, score: row.score, class: row.label,
-      marked: row.spans.map(s => text.slice(s.start, s.end).slice(0, 40)),
-      request: (row.method ? row.method + " " : "") + (from ? "…" : "") + text.slice(from, from + 600)
+      marked: row.spans.map(s => fragment(text.slice(s.start, s.end))),
+      request: excerpt(row, text)
     };
   });
   return {
@@ -77,7 +91,7 @@ export function validate(rows: Scored[], raw: unknown): Explanation[] | null {
 export function fallback(rows: Scored[], note = "The explanation was unavailable. Showing the marked evidence."): Outcome {
   return { note, explanations: rows.map(row => {
     const first = row.spans[0];
-    const mark = first && mask(row.text).slice(first.start, first.end).trim().slice(0, 40);
+    const mark = first && fragment(mask(row.text).slice(first.start, first.end).trim());
     return {line:row.line, kind:"Review needed",
       meaning:mark ? "The model flagged “" + mark + "” in this request." : "No single positive text span stood out.",
       next:"Check the full request and nearby activity before deciding."};

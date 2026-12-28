@@ -100,9 +100,9 @@ export function createScorer(weights: Int8Array, model: Model) {
         for (let k = i; k < i + n; k++) share[k - from] += weights[key] / n;
       }
     }
-    // A stretch ends at a word's edge, so that nobody has to read half a word.
-    const joins = (i: number) => i > 0 && i < share.length && share[i] > -Infinity && share[i - 1] > -Infinity &&
-      wordPair.test(text.slice(at[from + i - 1], at[from + i + 1]));
+    // A window can end inside a word. Extend only the displayed mark past that edge.
+    const joins = (i: number) => i > 0 && i + 1 < at.length &&
+      wordPair.test(text.slice(at[i - 1], at[i + 1]));
     const spans: Span[] = [];
     while (spans.length < 3) {
       let best = 0, first = 0, last = 0, sum = 0, begin = 0;
@@ -120,10 +120,11 @@ export function createScorer(weights: Int8Array, model: Model) {
       }
       // What weighs less than a quarter of the strongest stretch is noise.
       if (best <= 0 || best < (spans[0]?.weight ?? 0) / 4) break;
-      while (joins(first)) first--;
-      while (joins(last)) last++;
-      share.fill(-Infinity, first, last);
-      const start = at[from + first], end = at[from + last];
+      let left = from + first, right = from + last;
+      while (joins(left)) left--;
+      while (joins(right)) right++;
+      share.fill(-Infinity, Math.max(0, left - from), Math.min(share.length, right - from));
+      const start = at[left], end = at[right];
       spans.push({ start, end, text: text.slice(start, end), weight: best });
     }
     return spans;

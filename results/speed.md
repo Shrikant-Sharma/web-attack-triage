@@ -2,7 +2,7 @@
 
 | Measure | Median | 99th percentile | Longest |
 |---|---:|---:|---:|
-| Time for a request (µs) | 29 | 701 | 3816 |
+| Time for a request (µs) | 22 | 563 | 3437 |
 | Characters in a request | 157.5 | 4000 | 4000 |
 
 10,000 requests of websites that training never saw, drawn at random. Node v25.8.2 on AMD Ryzen 7 4800H with Radeon Graphics, one thread, after 1,000 calls to warm up. The time covers hashing, all windows, the score and the marked evidence. It leaves out reading the log line.

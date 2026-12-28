@@ -30,7 +30,10 @@ try {
   assert.equal(await rows.count(),10);
   const scores = (await page.locator(".number").allTextContents()).map(Number);
   assert.deepEqual(scores,[...scores].sort((a,b)=>a-b));
-  assert.equal(await page.locator(".details article").count(),5);
+  const eligible = scores.filter(score => score <= 80);
+  assert.ok(eligible.length > 0 && eligible.length < scores.length);
+  assert.equal(await page.locator(".details article").count(), Math.min(5, eligible.length));
+  assert.equal(await page.locator("tr.level-3 mark").count(), 0);
   assert.ok(await page.locator("mark").count());
   await shot("triage-results");
   await editor.fill("GET /search?q=<script> HTTP/1.1\nnot a log\nGET /.git/ HTTP/1.1");

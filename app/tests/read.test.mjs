@@ -21,6 +21,12 @@ test("a log line keeps its number, and an ordinary browser name is not read", ()
   assert.ok(readRequests(log + " extra")[0].unreadable);
 });
 
+test("combined logs preserve backslashes exactly as in Python", () => {
+  const log = String.raw`192.0.2.1 - - [01/Jan/2026:00:00:00 +0000] "GET /a\\b HTTP/1.1" 200 5 "-" "x\\y"`;
+  assert.equal(readRequests(log)[0].text, String.raw`/a\\b x\\y`);
+  assert.equal(scoredText("/", [["Authorization", "'"]], ""), "/");
+});
+
 test("raw headers and a body belong to the request above them", () => {
   const lines = ["POST https://example.invalid?Key=%2541 HTTP/1.1", "Host: ignored", "DNT: 1",
     "Cookie: test=1; next='x", "User-Agent: Sample", "Authorization: Basic '", "", "A=%25C3%25A9+B", "GET /next HTTP/2"];

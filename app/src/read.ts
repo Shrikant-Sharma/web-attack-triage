@@ -41,7 +41,8 @@ function decodeOnce(text: string) {
 const decode = (text: string) => decodeOnce(decodeOnce(text));
 
 function unquote(value: string) {
-  return value.replace(/\\(["\\])/g, "$1");
+  // Match from_log in Python. Preserve doubled backslashes in the evidence.
+  return value.replaceAll('\\"', '"');
 }
 
 export function scoredText(target: string, headers: [string, string][], body: string) {
@@ -50,7 +51,8 @@ export function scoredText(target: string, headers: [string, string][], body: st
   // A line break inside an address or a header is a sign of its own.
   const parts = [decode(target).replace(breaks, "␤")];
   if (body) parts.push(decode(body));
-  for (const [name, value] of headers) {
+  for (const [key, value] of headers) {
+    const name = key.toLowerCase();
     if (!value || unread.has(name) || /^(?:if|sec)-/.test(name)) continue;
     // An ordinary header value is left out. Cookies are looked at one by one.
     for (const raw of name === "cookie" ? value.split(";") : [value]) {

@@ -20,11 +20,11 @@ One SQLite Durable Object reserves a conservative upper estimate before each cal
 
 ## Testing with synthetic instructions
 
-The supplied `app/tests/injection_cases.csv` is local and ignored. From `app/`, `npm run test:injection` reads the stored answers without network calls. To run missing batches after confirming the free allowance, use `npm run test:injection -- --workers-free`. The CLI needs Python, uses the same request builder as the Worker and keeps a separate daily test ledger under `data/`. Its request hashes distinguish prompt versions. It stops on a provider error and never silently retries an ambiguous submission. See [the results](../results/injection.md).
+The supplied `app/tests/injection_cases.csv` is local and ignored. From `app/`, `npm run test:injection` reads the stored answers without network calls. To run missing batches after confirming the free allowance, use `npm run test:injection -- --workers-free`. The CLI needs Python, uses the same request builder as the Worker and keeps a separate daily test ledger under `data/`. Its request hashes distinguish prompt versions. It stops on a provider error. A later run can retry a confirmed quota refusal after the UTC day changes. It never silently retries an ambiguous submission. An unfinished check returns a nonzero exit code. See [the results](../results/injection.md).
 
 ## Using the review page
 
-From `app/`, start `npm run dev` and open the local address it prints. Select **Try an example** to fill the editor, then **Analyze requests**. The lowest score appears first. The request is shown as the model reads it (see [the data notes](data.md)). The highlights show what raised the score. A clean request has none. Unreadable lines appear at the end without a score. The theme button switches between light and dark mode.
+From `app/`, start `npm run dev` and open the local address it prints. Select **Try an example** to fill the editor, then **Analyze requests**. The lowest score appears first. The request is shown as the model reads it (see [the data notes](data.md)). The method is shown for context. Highlights show what increased the estimated risk. A clean request has none. Unreadable lines appear at the end without a score. The theme button switches between light and dark mode.
 
 Choose **Wrong?** on a scored row, select a different class and give a reason. The latest correction appears beside the request. **Download corrections** exports the full correction history for that run. Neither the score nor the trained weights change. Use the arrows beside the run number to revisit saved runs in this browser.
 

@@ -94,7 +94,7 @@ function Results({run, changeRun, update}: {run:Run;changeRun:(n:number)=>void;u
         </tr>;
       })}</tbody>
     </table></div>}
-    {run.rows.length > bad && <p className="muted">Shown as the model reads them: decoded, in lower case, without ordinary headers. The marks show what raised a score.</p>}
+    {run.rows.length > bad && <p className="muted">The method is shown for context. The model reads decoded, lower-case text without ordinary headers. Highlights show what increased the estimated risk.</p>}
     <section className="details">
       <h3><Icon name="search"/> Explanations</h3>
       {!complete && <p role="status">{run.phase === "explaining" ? "Scores saved. Preparing explanations…" : "Reading and scoring requests…"}</p>}

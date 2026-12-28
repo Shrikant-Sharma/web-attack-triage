@@ -85,6 +85,15 @@ test("a mark ends at a word's edge, and a clean request has none", () => {
   assert.deepEqual(createScorer(w, { ...model, scale: 1, intercept: -99 })("/x' or").spans, []);
 });
 
+test("a word crossing either window edge is marked in full", () => {
+  const w = new Int8Array(SIZE);
+  w[index("ab")] = 100;
+  const custom = createScorer(w, { ...model, scale:1, intercept:0 });
+  for (const text of ["ab" + "x".repeat(95), "x".repeat(95) + "ab"]) {
+    assert.deepEqual(custom(text).spans.map(s => s.text), [text]);
+  }
+});
+
 test("ties stay on the less suspicious side of each class boundary", () => {
   for (const [value, label] of [[20, "attack"], [21, "likely attack"], [50, "likely attack"],
     [51, "likely clean"], [80, "likely clean"], [81, "clean"]]) assert.equal(classOf(value), label);

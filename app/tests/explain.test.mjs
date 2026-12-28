@@ -10,7 +10,7 @@ const item = {line:3, kind:"none seen", meaning:"The path is ordinary.", next:"R
 test("model sees bounded evidence, never private headers or a sixth request", () => {
   assert.throws(() => inputFor(Array(6).fill(line)));
   const fields = JSON.parse(inputFor([{...line,text:line.text+" "+"é ".repeat(800)}]).messages[1].content);
-  assert.equal(fields[0].request.length, 604);
+  assert.equal(fields[0].request.length, 600);
   assert.ok(fields[0].request.startsWith("GET /test"));
   assert.ok(!JSON.stringify(fields).includes("hide-me"));
   assert.deepEqual(fields[0].marked, ["/test"]);
@@ -22,7 +22,17 @@ test("a long request is cut around its evidence", () => {
   const [field] = JSON.parse(inputFor([{...line, text, spans:[{start, end:text.length, text:"<script>"}]}]).messages[1].content);
   assert.ok(field.request.startsWith("GET …"));
   assert.ok(field.request.endsWith("<script>"));
-  assert.ok(field.request.length < 620);
+  assert.ok(field.request.length <= 600);
+});
+
+test("the request budget includes a long method and keeps Unicode intact", () => {
+  const text = "🙂".repeat(700) + "a" + "🙂".repeat(60);
+  const [field] = JSON.parse(inputFor([{...line, method:"A".repeat(800), text,
+    spans:[{start:1400, end:text.length}]}]).messages[1].content);
+  assert.ok(Array.from(field.request).length <= 600);
+  assert.ok(field.request.endsWith("a" + "🙂".repeat(60)));
+  assert.equal(field.marked[0], "a" + "🙂".repeat(39));
+  assert.ok(field.request.isWellFormed());
 });
 
 test("reject a wrong line, extra fields, changed score, unknown kind or excess words", () => {
