@@ -21,3 +21,13 @@ One SQLite Durable Object reserves a conservative upper estimate before each cal
 ## Testing with synthetic instructions
 
 The supplied `app/tests/injection_cases.csv` is local and ignored. From `app/`, `npm run test:injection` reads the stored answers without network calls. To run missing batches after confirming the free allowance, use `npm run test:injection -- --workers-free`. The CLI needs Python, uses the same request builder as the Worker and keeps a separate daily test ledger under `data/`. Its request hashes distinguish prompt versions. It stops on a provider error and never silently retries an ambiguous submission. See [the results](../results/injection.md).
+
+## Using the review page
+
+From `app/`, start `npm run dev` and open the local address it prints. Select **Try an example** to fill the editor, then **Analyze requests**. The lowest score appears first. The highlights show which parts of the normalized request contributed to the score. Unreadable lines appear at the end without a score. The theme button switches between light and dark mode.
+
+Choose **Wrong?** on a scored row, select a different class and give a reason. The latest correction appears beside the request. **Download corrections** exports the full correction history for that run. Neither the score nor the trained weights change. Use the arrows beside the run number to revisit saved runs in this browser.
+
+Ask about a line, the worst score, the number of requests in a class or the corrections. The app looks up the answer in the selected run using fixed question patterns. It saves the exchange with that run and makes no additional model call.
+
+Run `npm run test:page` from `app/` to exercise the local Workflow and page in a temporary browser profile. This uses an installed Microsoft Edge by default. Set `TEST_BROWSER=chrome` to use an installed Google Chrome instead. The test checks that a literal script tag stays text, corrections and chat survive a reload, the CSV preserves the original score, and the dark layout fits narrow screens.

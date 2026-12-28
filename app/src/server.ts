@@ -5,6 +5,8 @@ import weights from "./weights.bin";
 import model from "./model.json";
 import { createScorer } from "./score";
 import { readRequests, splitLines, type Parsed } from "./read";
+import { answer, csv } from "./chat";
+import { classes } from "./run";
 import { batches, type Job, type Line, type Outcome, type Run, type Scored } from "./run";
 
 import { fallback } from "./explain";
@@ -24,6 +26,10 @@ export class ChatAgent extends AIChatAgent<Env> {
       run INTEGER, seq INTEGER, content TEXT, PRIMARY KEY(run,seq))`;
     this.sql`CREATE TABLE IF NOT EXISTS findings (
       run INTEGER, line INTEGER, score INTEGER, result TEXT, PRIMARY KEY(run,line))`;
+    this.sql`CREATE TABLE IF NOT EXISTS corrections (
+      id INTEGER PRIMARY KEY, run INTEGER, line INTEGER, label TEXT, reason TEXT)`;
+    this.sql`CREATE TABLE IF NOT EXISTS conversation (
+      id INTEGER PRIMARY KEY, run INTEGER, question TEXT, answer TEXT)`;
   }
 
   async begin(input: string) {
@@ -81,7 +87,29 @@ export class ChatAgent extends AIChatAgent<Env> {
     const {id, phase, outcome} = record;
     const rows = this.sql<{result:string}>`SELECT result FROM findings WHERE run=${id}
       ORDER BY score,line`.map(r => JSON.parse(r.result));
-    return { id, phase, rows, explanations: [], ...(outcome ? JSON.parse(outcome) : {}) };
+    const corrections = this.sql<Run["corrections"][number]>`
+      SELECT line,label,reason FROM corrections WHERE run=${id} ORDER BY id`;
+    const conversation = this.sql<Run["conversation"][number]>`
+      SELECT question,answer FROM conversation WHERE run=${id} ORDER BY id`;
+    const latest = this.sql<{last:number}>`SELECT MAX(id) AS last FROM runs`[0].last;
+    return { id, phase, rows, latest, corrections, conversation, explanations: [], ...(outcome ? JSON.parse(outcome) : {}) };
+  }
+
+  async correct(run: number, line: number, label: string, reason: string) {
+    const row = this.sql<{result:string}>`SELECT result FROM findings
+      WHERE run=${run} AND line=${line} AND score < 100`[0];
+    if (!row || !classes.includes(label) || label === JSON.parse(row.result).label) return false;
+    // Append each correction without changing the model output or earlier feedback.
+    this.sql`INSERT INTO corrections(run,line,label,reason) VALUES (${run},${line},${label},${reason})`;
+    return true;
+  }
+
+  async ask(run: number, question: string) {
+    const data = await this.snapshot(run);
+    if (!data) return false;
+    const reply = answer(data, question);
+    this.sql`INSERT INTO conversation(run,question,answer) VALUES (${run},${question},${reply})`;
+    return true;
   }
 }
 
@@ -130,20 +158,49 @@ function json(data: unknown, status = 200, owner?: string) {
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
-    const path = /^\/api\/run(?:\/(\d+))?$/.exec(url.pathname);
+    const path = /^\/api\/run(?:\/([1-9]\d{0,8})(?:\/(correct|ask|corrections\.csv))?)?$/.exec(url.pathname);
     if (!path) return json({error:"Not found"}, 404);
     const origin = request.headers.get("Origin");
     if (origin && origin !== url.origin) return json({error:"Same origin required"}, 403);
     const existing = request.headers.get("Cookie")?.match(/(?:^|;\s*)triage=([0-9a-f-]{36})(?:;|$)/)?.[1];
     const owner = existing ?? crypto.randomUUID();
     const agent = await session(env, owner);
-    if (request.method === "GET") {
-      return json(await agent.snapshot(Number(path[1] ?? 0)), 200, existing ? undefined : owner);
+    const id = Number(path[1] ?? 0);
+    const action = path[2];
+    if (request.method === "GET" && !action) {
+      return json(await agent.snapshot(id), 200, existing ? undefined : owner);
     }
-    if (request.method !== "POST" || path[1]) return json({error:"Unsupported request"}, 405);
+    if (request.method === "GET" && action === "corrections.csv") {
+      const run = await agent.snapshot(id);
+      if (!run) return json({error:"No saved run."}, 404);
+      return new Response(csv(run), {headers: {
+        "Content-Type":"text/csv; charset=utf-8", "Cache-Control":"no-store",
+        "Content-Disposition":"attachment; filename=corrections-" + id + ".csv",
+        "X-Content-Type-Options":"nosniff"
+      }});
+    }
+    if (request.method !== "POST" || (id && !action)) return json({error:"Unsupported request"}, 405);
     if (request.headers.get("Content-Type")?.split(";")[0] !== "application/json") return json({error:"JSON required"}, 415);
     if (Number(request.headers.get("Content-Length")) > 5000000) return json({error:"Input too large"}, 413);
-    const body = await request.json<{input?:string}>().catch(() => null);
+    const body = await request.json<Record<string,unknown>>().catch(() => null);
+    if (action === "correct") {
+      const {line, label, reason} = body ?? {};
+      if (typeof line !== "number" || !Number.isInteger(line) || typeof label !== "string" ||
+          typeof reason !== "string" || !reason.trim() || reason.length > 500 ||
+          !await agent.correct(id, line, label, reason.trim())) {
+        return json({error:"Choose a different class and enter a reason."}, 400);
+      }
+      return json(await agent.snapshot(id));
+    }
+    if (action === "ask") {
+      const question = body?.question;
+      if (typeof question !== "string" || !question.trim() || question.length > 500 ||
+          !await agent.ask(id, question.trim())) {
+        return json({error:"Enter a question about this saved run."}, 400);
+      }
+      return json(await agent.snapshot(id));
+    }
+    if (action) return json({error:"Unsupported request"}, 405);
     if (typeof body?.input !== "string" || !body.input.trim()) return json({error:"Paste some log lines first."}, 400);
     try { splitLines(body.input); } catch {
       return json({error:"Use at most 200 lines and 4,000 characters per line."}, 400);

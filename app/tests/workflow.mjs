@@ -55,11 +55,29 @@ try {
   assert.deepEqual(flagged.explanations.map(x => x.line), flagged.rows.slice(0,5).map(x => x.line));
   assert.ok(flagged.note.includes("offline"));
   assert.ok(flagged.rows[0].score <= 20);
+  const line = flagged.rows[0].line;
+  const first = {line, label:"likely attack", reason:"Initial assessment"};
+  const second = {line, label:"likely clean", reason:"Reviewed again"};
+  const route = "/" + flagged.id;
+  assert.ok((await api(route + "/correct", first, false)).error);
+  assert.ok((await api(route + "/correct", {...first, reason:"   "})).error);
+  assert.ok((await api(route + "/correct", {...first, label:flagged.rows[0].label})).error);
+  await api(route + "/correct", first);
+  await api(route + "/correct", second);
+  await api(route + "/ask", {question:"Why line " + line + "?"});
+  const reviewed = await api(route);
+  assert.deepEqual(reviewed.rows, flagged.rows);
+  assert.deepEqual(reviewed.corrections, [first, second]);
+  assert.match(reviewed.conversation[0].answer, /Reviewed again/);
+  assert.equal(await api(route, undefined, false), null);
   const next = await analyze("not a request");
+  assert.ok((await api("/" + next.id + "/correct", {...first, line:1})).error);
+  assert.equal(next.corrections.length, 0);
+  assert.equal(next.conversation.length, 0);
   assert.notEqual(run.id, next.id);
   assert.equal(next.explanations.length, 0);
   assert.equal((await api("/" + run.id)).rows.length, 200);
-  console.log("Workflow passed. 200 unique line numbers, sorted results, unreadable input, saved runs and visitor isolation.");
+  console.log("Workflow passed. 200 unique line numbers, sorted results, unreadable input, correction history, chat, saved runs and visitor isolation.");
 } finally {
   await mf.dispose();
 }

@@ -5,7 +5,12 @@ export type Scored = Parsed & Pick<ReturnType<ReturnType<typeof createScorer>>, 
 export type Line = Scored | (Parsed & { unreadable: true });
 export type Explanation = { line: number; kind: string; meaning: string; next: string };
 export type Outcome = { explanations: Explanation[]; note?: string };
+export const classes = ["attack","likely attack","likely clean","clean"];
+export type Correction = {line:number; label:string; reason:string};
 export type Run = Outcome & {
+  latest: number;
+  corrections: Correction[];
+  conversation: {question:string; answer:string}[];
   id: number;
   phase: "reading" | "scoring" | "explaining" | "complete" | "failed";
   rows: Line[];

@@ -18,7 +18,8 @@
     "benchmark": "node tests/speed.mjs",
     "test:workflow": "vite build && node tests/workflow.mjs",
     "test:injection": "node tests/injection.mjs",
-    "dev:ai": "vite dev --mode live"
+    "dev:ai": "vite dev --mode live",
+    "test:page": "node tests/page.mjs"
   },
   "dependencies": {
     "@cloudflare/ai-chat": "^0.9.3",
@@ -35,6 +36,7 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "playwright-core": "^1.66.1",
     "typescript": "^6.0.3",
     "vite": "^8.1.0",
     "wrangler": "^4.113.0"
