@@ -3,14 +3,37 @@
   "name": "web-attack-triage",
   "main": "src/server.ts",
   "compatibility_date": "2026-06-11",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/agents/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "durable_objects": {
-    "bindings": [{ "class_name": "ChatAgent", "name": "ChatAgent" }]
+    "bindings": [
+      {
+        "class_name": "ChatAgent",
+        "name": "ChatAgent"
+      }
+    ]
   },
-  "migrations": [{ "new_sqlite_classes": ["ChatAgent"], "tag": "v1" }]
+  "migrations": [
+    {
+      "new_sqlite_classes": [
+        "ChatAgent"
+      ],
+      "tag": "v1"
+    }
+  ],
+  "workflows": [
+    {
+      "binding": "TRIAGE",
+      "name": "web-attack-triage-run",
+      "class_name": "TriageWorkflow"
+    }
+  ]
 }

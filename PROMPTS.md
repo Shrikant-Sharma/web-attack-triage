@@ -102,3 +102,11 @@ In DECISIONS.md, change the first line to "Shrikant Sharma's reasons, drafted wi
 ```
 
 Updated the first line of DECISIONS.md.
+
+## 2026-12-27 20:33 EST
+
+```text
+Do steps 5, 6 and 7 of BRIEF.md now, one commit each. I'm on Workers Free: if the free amount runs out, stop the calls and finish the rest later. Leave the 100-row review open. Stop before step 8 and deploy nothing.
+```
+
+Started the private run workflow and preserved the open review and deployment boundary.
