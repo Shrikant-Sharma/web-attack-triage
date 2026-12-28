@@ -9,3 +9,80 @@ read `BRIEF.md`, do steps 1 to 4, and wait at every STOP
 ```
 
 Set up the project and stripped the examples from the Cloudflare chat starter.
+
+## 2026-12-27 19:39 EST
+
+```text
+Every request needs a score, fast, and the same one each time. A small model does that in well under a millisecond, and its false alarms can be counted.
+A language model takes seconds, has a daily limit, and can answer differently the next time.
+Strangers write these log lines, so a line can hold orders for the language model. It can't change a score, so such an order achieves nothing.
+What it does well is put into plain words why a line was marked.
+```
+
+Drafted with Claude
+
+Recorded the author's reason for separating scoring from explanation.
+
+```text
+1 to 99, low means attack, four classes: Cloudflare's own attack score works that way, so its team can read mine at once. Same scale, my own model.
+Nearly all real traffic is harmless, so small error rates bury an analyst. One false alarm in 1,000 is still 1,000 a day on a site with a million harmless requests.
+So "attack" is strict (1 in 1,000), because someone acts on it. "Likely attack" may be looser (1 in 100 together), because someone only looks.
+Both limits are set before the test days are opened, so the result is honest.
+```
+
+Drafted with Claude
+
+Recorded the author's reason for the score scale and false-alarm limits.
+
+```text
+In real use the model only meets requests that come after its training.
+Attacks come in bursts of near copies. A random split puts copies on both sides, so the model is graded on what it has already seen and looks better than it is.
+```
+
+Drafted with Claude
+
+Recorded the author's reason for splitting requests by day.
+
+## 2026-12-27 19:53 EST
+
+```
+none of the three. I had Claude check the CSV. After July 19 it holds no real attacks: 289 of the 290 in option 1's test, and all 28 in its validation, are plain page requests. They were relabeled only because their user agent is http://www.useragentstring.com/Firefox25.0_id_19710.php.
+
+Split by log time instead:
+- Train: everything before July 18, 06:00
+- Validate: July 18, 06:00 to 23:59
+- Test: July 19 and every later date
+
+Leave out the 362 requests with exactly that user agent and say so in docs/data.md. You should get:
+- Train: 284,071 attacks, 14,947 harmless
+- Validation: 182,601 attacks, 8,257 harmless
+- Test: 41,589 attacks, 375,986 harmless
+
+Give false alarms per request and per distinct request, because July 29 repeats 452 requests about 280,000 times. Write the new split and the reason into results/split.md before you train.
+```
+
+Excluded the exact user agent and replaced the calendar split with the specified log times before retraining.
+
+## 2026-12-27 19:53 EST
+
+```
+option 2. I have signed in and I'm on Workers Free.
+
+Two corrections:
+- Under the three reasons in DECISIONS.md and PROMPTS.md, write "Drafted with Claude".
+- The commits and LICENSE say "Web Attack Triage contributors". Use my name and the address from my global git settings, also in the commits that exist.
+```
+
+Credited Claude on the reasons, applied the global Git identity to the license and commits, and recorded the Workers Free confirmation.
+
+## 2026-12-27 19:56 EST
+
+```
+leave out November 1 as well. Of its 4,666 rows, 2,920 are copies of July 17 rows, down to the second and the source port. Only the date differs.
+
+The test is then July 19 to 29: 41,588 attacks, 371,327 harmless. Train and validation stay as I gave them.
+
+Say in docs/data.md what was left out and why: 362 rows for the user agent, 4,660 more for November 1.
+```
+
+Removed November after the user-agent filter, documented the overlap and checked the July-only test totals.
