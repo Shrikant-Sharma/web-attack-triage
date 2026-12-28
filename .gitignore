@@ -12,6 +12,9 @@ dist/
 /app/env.d.ts
 *.csv
 *.jsonl
+# Made-up lines and the saved answers to them, so that the check can be repeated without an account.
+!/app/tests/injection_cases.csv
+!/app/tests/injection_answers.jsonl
 *.parquet
 *.npz
 *.npy

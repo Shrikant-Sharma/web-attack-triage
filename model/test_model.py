@@ -5,7 +5,7 @@ import numpy as np
 
 import attacks
 from patterns import SIGNS, pattern_score
-from review import DRAWN, count, draw, pending, plain, safe_cell
+from review import DRAWN, count, draw, pending, plain, safe_cell, sample
 from score import CALM, SIZE, STEP, VECTOR, Model, label, score99, windows, worst
 from sites import part_of, website
 from train import around
@@ -72,6 +72,23 @@ class ExampleTests(unittest.TestCase):
                     self.assertLessEqual(len(window), SIZE)
                     self.assertTrue(string[:4] in window or string[-4:] in window)
 
+    def test_an_unread_header_value_is_left_out(self):
+        rng = random.Random(1)
+        for string, read in (("plain words", False), ("${jndi:ldap://a}", True)):
+            texts = {attacks.plant("/a", string, rng) for _ in range(300)}
+            self.assertEqual("/a" in texts, not read)
+            self.assertTrue(all(string in attacks.put("/a", string, rng) for _ in range(300)))
+
+    def test_ordinary_values_go_where_attack_strings_go(self):
+        rows = [("a.example", "/find?q=red shoes&page=2 {\"q\":\"x=1\"}"), ("a.example", "/find?q=red shoes"),
+                ("b.example", "/b?empty=&long=" + "z" * 401 + " name=anna"), ("b.example", "/b?t=1 name=anna&u=9")]
+        values = attacks.ordinary_values(rows)
+        self.assertEqual(values, [["2", "red shoes"], ["1", "9"]])
+        rng = random.Random(1)
+        texts = [attacks.ordinary("/a?x=1", values, rng) for _ in range(200)]
+        self.assertTrue(all(value in text for text, value in texts))
+        self.assertGreater(sum(" " in text.replace(value, "") for text, value in texts), 20)  # forms
+
     def test_other_spellings_stay_attacks(self):
         rng = random.Random(1)
         for string in ("../../etc/passwd", "1 union select 2", "${jndi:ldap://a}"):
@@ -101,6 +118,14 @@ class ReviewTests(unittest.TestCase):
         rows[2]["verdict"], rows[18]["verdict"] = None, "undecided"
         with self.assertRaisesRegex(SystemExit, "rows 3, 19"):
             pending(rows)
+
+    def test_the_sample_follows_the_model(self):
+        log = [f"/{i}" for i in range(400)]
+        names = [("attack", "likely attack", "clean or likely clean", "clean or likely clean")[i % 4] for i in range(400)]
+        chosen = sample(log, names)
+        self.assertEqual(chosen, sample(log, names))
+        self.assertTrue(all(name == names[int(text[1:])] for text, name in chosen))
+        self.assertNotEqual(chosen, sample(log, names[1:] + names[:1]))
 
     def test_the_sheet_is_blind_and_counted_by_class(self):
         self.assertTrue(safe_cell("  =1").startswith("'"))

@@ -49,17 +49,21 @@ def fit(harmless, planted, hard):
 
 
 def examples(rng):
-    """Every ordinary request once as it is and once with an attack string in it."""
+    """Every ordinary request as it is, with an ordinary value put into it, and with an attack string put into it."""
     texts, rows = load_rows()
     strings, pages = attacks.collect(texts, rows)
     print({kind: sum(map(len, groups)) for kind, groups in strings.items()})
-    base = [text for _, text in sites.load("train")] + 2 * pages + 4 * sites.log_lines()
+    visits = sites.load("train")
+    values = attacks.ordinary_values(visits)
+    base = [text for _, text in visits] + 2 * pages + 4 * sites.log_lines()
     # The recordings are of visitors, so the pages of a back office would only be known from scans.
     base += [f"/{rng.choice(OFFICE)}{text}" for text in rng.sample(base, len(base) // 40)]
     harmless, planted = [], []
     for text in base:
         cut = windows(text)
         harmless += rng.sample(cut, 3) if len(cut) > 3 else cut
+        # The same places and the same text around them, so that only the string itself speaks for an attack.
+        harmless.append(around(*attacks.ordinary(text, values, rng), rng))
         planted.append(around(*attacks.attack(text, strings, rng), rng))
     return base, harmless, planted
 

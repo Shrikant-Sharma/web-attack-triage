@@ -33,6 +33,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      # The saved answers of the language model still give the published result.
+      - run: npm run test:injection && git diff --exit-code ../results/injection.md
+        env:
+          PYTHON: python3
       - run: npm run test:workflow
       - run: npm run test:page
         env:

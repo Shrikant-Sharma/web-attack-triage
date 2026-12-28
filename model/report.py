@@ -11,7 +11,7 @@ import zipfile
 import numpy as np
 import yaml
 
-from attacks import plant
+from attacks import ordinary, ordinary_values, plant
 from get_data import DATA, LAST_DAYS, ROOT, SEEN_DAYS, read_archive
 from patterns import pattern_score
 from request_text import from_csic, from_log, scored_text
@@ -22,6 +22,7 @@ from train import load_rows
 
 DRAWS, SEED = 500, 2026
 PLANTED = 1500  # requests for each kind of foreign attack
+VALUES = 20000  # requests with an ordinary value put into them
 GOTESTWAF_DIGEST = "a7050e5cfe4d39daa62ee1eb62d42e10cda588a97152b44e34b0a9bcda2b3f16"
 KINDS = {"cmdexe": "Commands", "log4shell": "Log4Shell", "shellshock": "Shellshock", "sqli": "SQL injection",
          "traversal": "Path traversal", "xss": "Script injection", "xxe": "XML entities"}
@@ -114,7 +115,8 @@ class Report:
         return [name, *(share(flags, groups) for flags in found)]
 
     def planted(self, strings, times):
-        """Each string in ordinary requests of websites that training never saw."""
+        """Each string in ordinary requests of websites that training never saw. A string that lands in a
+        header value without an odd sign is left out, as the page leaves it out, and so counts as missed."""
         return [plant(self.rng.choice(self.ordinary), string, self.rng) for string in strings for _ in range(times)]
 
     def ordinary_requests(self):
@@ -123,24 +125,39 @@ class Report:
                  f"requests of {len(set(self.sites))} websites, at most {sites.LIMIT} for each website. Brackets are 95% "
                  f"intervals from {DRAWS} draws of whole websites. These websites were in neither training nor the choice of the "
                  "lines, but this number was watched while the model was built.")
+        known = {text for _, text in sites.load("train")}
+        fresh = [(site, text) for site, text in zip(self.sites, self.ordinary) if text not in known]
+        self.table(("Requests", ATTACK, EITHER, SIGNS), [
+            self.row("Websites the model never saw", self.ordinary, self.sites,
+                     f"Ordinary requests of {len(set(self.sites))} websites, flagged by mistake"),
+            self.row("Of these, text that no training website has", [text for _, text in fresh], [site for site, _ in fresh])])
+        values = ordinary_values(sites.load("test"))
+        drawn = [ordinary(self.rng.choice(self.ordinary), values, self.rng)[0] for _ in range(VALUES)]
+        self.add("**Ordinary values in the places where the attack strings below go.** The attack strings are put into a query "
+                 "value, the path, a form field or a header, often with other fields around them. The same is done here with "
+                 f"values that visitors of these websites sent. {VALUES:,} requests. If the places and not the strings raised "
+                 "the alarm, it would show here.")
         self.table(("Requests", ATTACK, EITHER, SIGNS), [self.row(
-            "Websites the model never saw", self.ordinary, self.sites,
-            f"Ordinary requests of {len(set(self.sites))} websites, flagged by mistake")])
+            "With an ordinary value put in", drawn, None, "The same requests with an ordinary value put in, flagged by mistake")])
 
     def last_look(self):
         attacks, sentences = gotestwaf()
-        self.add("## Looked at once, after the model was settled",
-                 "No choice was made with these numbers. After the first look only the list of probe addresses was cut "
-                 "shorter, to keep complete attack addresses out of the repository, and everything was run again.",
+        self.add("## Kept for last",
+                 "No choice was made with these numbers, but they are no longer unseen. They were first looked at when an "
+                 "earlier version was settled. After that the list of probe addresses was cut shorter, to keep complete attack "
+                 "addresses out of the repository, and a review of the code led to a change in the training examples (see "
+                 "[the decisions](../DECISIONS.md)). Each time everything was run again.",
                  "**GoTestWAF** (Wallarm) tests firewalls with attack strings and with ordinary sentences that read like "
                  "attacks. Each string and each sentence is put into 20 ordinary requests of websites that training never saw. "
-                 "Brackets come from draws of whole strings. The combined row uses a second random draw of ordinary "
-                 "requests for the same strings, so its counts can differ from the sum of the rows above.")
+                 "Brackets come from draws of whole strings. The combined row counts a string that stands under two types "
+                 "once and uses a second random draw of ordinary requests, so its counts differ from the sum of the rows "
+                 "above. In all these tables the strings are put into text that is already decoded, so they test the scorer "
+                 "and not the reading of a raw request.")
         rows = []
-        every = sum(attacks.values(), [])
+        every = sorted(set(sum(attacks.values(), [])))
         for name, strings, short in [
                 *((kind, found, None) for kind, found in attacks.items()),
-                ("**All attack strings**", every, f"{len(every)} attack strings of GoTestWAF, looked at once at the end"),
+                ("**All attack strings**", every, f"{len(every)} attack strings of GoTestWAF"),
                 ("**Ordinary sentences**", sentences, f"{len(sentences)} sentences of GoTestWAF that read like attacks, flagged by mistake")]:
             texts = self.planted(strings, 20)
             groups = np.repeat(np.arange(len(strings)), 20)
@@ -178,7 +195,8 @@ class Report:
         self.row("", every, None, "Attack strings of the openappsec collection, seven kinds counted the same")
         self.add(f"Each kind counted the same: {(margins > self.model.cuts[0]).mean():.1%} are found as {ATTACK}, "
                  f"{(margins > self.model.cuts[1]).mean():.1%} as {EITHER}. A long request does not hide the string, "
-                 "because the worst 60 characters count:")
+                 "because the worst 60 characters count. The page itself takes requests of up to 4,000 characters and calls "
+                 "longer ones unreadable:")
         self.table(("Characters in the ordinary request", "Requests", ATTACK, EITHER),
                    [[f"{low:,} to {high - 1:,}", f"{keep.sum():,}", *(f"{(margins[keep] > cut).mean():.1%}" for cut in self.model.cuts[:2])]
                     for low, high in ((0, 60), (60, 150), (150, 500), (500, 1500), (1500, 4001))
@@ -203,8 +221,11 @@ class Report:
         # Score duplicate harmless texts once, then restore their original frequencies.
         ids, inverse = np.unique(rows["tid"][test & ~rows["y"]], return_inverse=True)
         flags = self.flags([texts[i] for i in ids])
+        fresh = ~np.isin(ids, rows["tid"][(rows["part"] == "train") & ~rows["y"]])
         found = [["Harmless, per request", *(share(f[inverse]) for f in flags)],
                  ["Harmless, per distinct text", *(share(f) for f in flags)],
+                 ["Harmless, text that training never had, per request", *(share(f[inverse][fresh[inverse]]) for f in flags)],
+                 ["Harmless, text that training never had, per distinct text", *(share(f[fresh]) for f in flags)],
                  self.row("Attacks", list(attacks))]
         for bit, kind in enumerate(rows["kinds"]):
             some = [text for text, mask in attacks.items() if mask >> bit & 1]
@@ -212,7 +233,9 @@ class Report:
                 found.append(self.row("Attacks: " + kind[3:].strip(" -").lower(), some))
         self.add("**The scanned site on later days.** SR-BH 2020, July 19 to 29. Harmless requests are counted both ways. Each distinct attack text counts once. A scan also fetches "
                  "pages, pictures and style sheets, and the collection labels those as attacks too. No model can find them in "
-                 f"the text. {twins:,} more are left out here, because a request labeled harmless reads exactly the same.")
+                 f"the text. {twins:,} more are left out here, because a request labeled harmless reads exactly the same. "
+                 f"{(~fresh[inverse]).sum():,} of the {len(inverse):,} harmless requests repeat a text that training had, so "
+                 "the first row says little about new ones.")
         self.table(("Requests", ATTACK, EITHER, SIGNS), found)
 
     def language_model(self):

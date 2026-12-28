@@ -7,7 +7,7 @@ import re
 import yaml
 
 from get_data import DATA, read_archive
-from request_text import group_key, scored_text
+from request_text import ODD, group_key, scored_text
 
 CRS_FILES = (r"/tests/regression/tests/REQUEST-(?:921|930|932|933|934|941|942|944)-[^/]+/[^/]+\.yaml$"
              r"|/rules/(?:restricted-files|lfi-os-files)\.data$")
@@ -16,7 +16,7 @@ CRS_DIGEST = "9c0a11d1c148910f65336af7dba7c93f6df1b7b961e2cc5a3e642777c645018b"
 SHARES = {"scanner": 40, "sqli": 20, "xss": 20, "cmdi": 10, "path-traversal": 10, "files": 25, "probes": 8,
           "921": 3, "930": 6, "932": 6, "933": 6, "934": 6, "941": 6, "942": 6, "944": 6}
 NAMES = ("id", "q", "page", "name", "file", "url", "search", "user", "cat", "item", "lang", "path", "p",
-         "query", "ref", "view", "action", "token", "sort", "type")
+         "query", "ref", "view", "action", "token", "sort", "type", "f", "doc", "template", "include")
 SIGN = re.compile(r"""['"<>|;`$(){}\[\]\\!%␤]|://|\.\.[/\\]|/etc/""")
 SYSTEM = re.compile(r"^\.|(?:^|/)(?:etc|proc|sys|root|var|home)/|passwd|wp-config|id_[rd]sa|web-inf|(?:boot|win)\.ini")
 # Names of the scanners' list that an ordinary website hardly has.
@@ -167,7 +167,34 @@ def plant(request, string, rng):
         form = [f"{rng.choice(NAMES)}={rng.choice(values)}" for _ in range(rng.randrange(5))]
         form.insert(rng.randrange(len(form) + 1), f"{rng.choice(NAMES)}={rng.choice(('', '1', 'a'))}{string}")
         return f"{head} {'&'.join(form)}"
-    return f"{head} {rng.choice(('', 'mozilla/5.0 (x11; linux x86_64) ', 'http://', '1'))}{string}"
+    value = f"{rng.choice(('', 'mozilla/5.0 (x11; linux x86_64) ', 'http://', '1'))}{string}"
+    return f"{head} {value}" if ODD.search(value) else head  # a header value without an odd sign is never read
+
+
+def put(request, string, rng):
+    """Plant a string where it is read."""
+    text = plant(request, string, rng)
+    while string not in text:
+        text = plant(request, string, rng)
+    return text
+
+
+def ordinary_values(rows):
+    """For each website the values that its visitors sent in an address."""
+    values = defaultdict(set)
+    for site, text in rows:
+        for field in text.partition("?")[2].split("&"):
+            # The body follows the address after a space.
+            value = re.split(r" (?=[\[{]|[^ =]+=)", field.partition("=")[2])[0]
+            if 0 < len(value) <= 400:
+                values[site].add(value)
+    return [sorted(found) for _, found in sorted(values.items())]
+
+
+def ordinary(request, values, rng):
+    """The same request with an ordinary value where an attack string would stand, and the value."""
+    value = rng.choice(rng.choice(values))
+    return put(request, value, rng), value
 
 
 def plant_file(request, name, rng):
@@ -192,4 +219,4 @@ def attack(request, groups, rng):
         return f"{folder}/{string}", string
     if rng.random() < 0.3:
         string = respell(string, rng)
-    return plant(request, string, rng), string
+    return put(request, string, rng), string

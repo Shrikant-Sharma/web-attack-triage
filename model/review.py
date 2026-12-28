@@ -1,7 +1,7 @@
-"""A blind check on a real server log: 100 requests to judge by hand, without the model's answer next to them.
+"""A check on a real server log: 100 requests, each judged by one written rule (docs/evaluation.md).
 
-The first run writes results/to_judge.csv. Fill in the last column with attack or harmless, save it as
-CSV, and run this again to write results/review.md.
+The first run writes results/to_judge.csv without the model's answers. Fill in the last column with attack
+or harmless, save it as CSV, and run this again to write results/review.md.
 """
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -41,11 +41,15 @@ def classes(texts, pool):
     return [name if name in DRAWN else REST for name in names]
 
 
-def prepare(texts, pool):
+def sample(log, names):
+    """The requests that the sheet has to hold, in its order."""
     groups = defaultdict(list)
-    for text, name in zip(texts, classes(texts, pool)):
+    for text, name in zip(log, names):
         groups[name].append(text)
-    chosen = draw(groups)
+    return draw(groups)
+
+
+def prepare(chosen):
     with SHEET.open("x", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
         writer.writerow(["number", "request", "verdict"])
@@ -90,28 +94,33 @@ def count(rows, names):
 
 
 def write_result(found, totals):
-    lines = ["# A real log, judged by hand", "",
+    lines = ["# A real log, checked against one rule", "",
              "100 different requests from the 9th and the 22nd of each month of 2026 in secrepo.com's own access log, drawn at "
-             "random within three groups. The author judged each one without seeing the model's answer. An attack here is a "
-             "request that only makes sense for someone looking for a way in.", "",
-             "| The model said | Different requests in the log | Judged | Attacks among them |", "|---|---:|---:|---:|"]
+             "random within three groups. An attack here is a request that only makes sense for someone looking for a way in, "
+             "because it asks for a secret file or for a program that this site does not run, or because it carries code. "
+             "Claude judged each request by [this rule](../docs/evaluation.md#the-check-against-a-rule) before it saw what "
+             "this version of the model says about it.", "",
+             "| The model said | Different requests in the log | Checked | Attacks by the rule |", "|---|---:|---:|---:|"]
     lines += [f"| {name} | {totals[name]:,} | {judged} | {attacks} |" for name, (judged, attacks) in found.items()]
     (ROOT / "results/review.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("\n".join(lines))
 
 
 def main(pool):
+    log = sorted(set(read_log(LAST_DAYS)))
+    said = classes(log, pool)
+    chosen = sample(log, said)
     if not SHEET.exists():
-        return prepare(sorted(set(read_log(LAST_DAYS))), pool)
+        return prepare(chosen)
     with SHEET.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if pending(rows):
-        return print(SHEET.relative_to(ROOT), "waits for the author's verdicts")
-    log = sorted(set(read_log(LAST_DAYS)))
-    texts = [plain(row["request"]) for row in rows]
-    if set(texts) - set(log):
-        raise SystemExit("A request in the sheet is not in the log")
-    write_result(count(rows, classes(texts, pool)), Counter(classes(log, pool)))
+        return print(SHEET.relative_to(ROOT), "waits for the verdicts")
+    rows.sort(key=lambda row: int(row["number"]))
+    if [plain(row["request"]) for row in rows] != [text for text, _ in chosen]:
+        raise SystemExit("The sheet does not hold the requests that this model and this log draw. "
+                         "Move it away and run this again for a new one.")
+    write_result(count(rows, [name for _, name in chosen]), Counter(said))
 
 
 if __name__ == "__main__":

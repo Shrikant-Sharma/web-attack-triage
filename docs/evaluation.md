@@ -33,11 +33,13 @@ The settings were chosen on attack strings held back from training, once at rand
 
 All 48,460 ordinary requests of the 610 websites for this step are scored with the rounded weights. "Attack" starts above the margin that at most 1 in 1,000 of them exceeds, "likely attack" above 1 in 100, "likely clean" above 1 in 10. Inside each class the score follows the margin.
 
-## The check by hand
+## The check against a rule
 
-`results/to_judge.csv` holds 100 different requests from a real log of 2026: 40 that the model calls "attack", 30 "likely attack" and 30 from the rest, in random order and without the model's answer. Write `attack` or `harmless` into the last column, save it as CSV, and run `python model/review.py`. The script waits while every verdict is blank. It checks for missing numbers, duplicates and unfilled verdicts before scoring a submitted sheet.
+`results/to_judge.csv` holds 100 different requests from a real log of 2026: 40 that the model calls "attack", 30 "likely attack" and 30 from the rest, in random order and without the model's answer. Each gets `attack` or `harmless` in the last column. Then `python model/review.py` counts. The script waits while every verdict is blank. It checks for missing numbers, duplicates and unfilled verdicts, and it stops if the sheet is not the sample that this model draws from this log. The sheet stays out of the repository because it holds complete attack addresses.
 
-An attack is a request that only makes sense for someone looking for a way in: it asks for a secret file or for a program that this site does not run, or it carries code. secrepo.com serves files for download. It runs no PHP: none of the requests for a `.php` address in these logs was answered with a page. A request that a visitor, a search engine or an old link could send is harmless.
+One rule decides each verdict. An attack is a request that only makes sense for someone looking for a way in: it asks for a secret file or for a program that this site does not run, or it carries code. secrepo.com serves files for download. In the sampled logs, no request for a path ending in `.php` received a successful response. The rule treats those requests as probes on this site. A request that a visitor, a search engine or an old link could send is harmless.
+
+The author judged a first sheet and then handed the task to Claude. After the training examples changed, a new sheet was drawn. Claude judged it by the rule before it saw what the new model says about each request. It knew the answers of the earlier model for some of them.
 
 ## The comparison with a language model
 

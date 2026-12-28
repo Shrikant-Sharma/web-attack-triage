@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { initialize, reserve, exhaust } from "../src/budget.ts";
+import { exhaust, fingerprint, forget, forgetAt, initialize, reserve } from "../src/budget.ts";
 
 function fresh(t) {
   const db = new DatabaseSync(":memory:");
@@ -44,6 +44,26 @@ test("provider exhaustion stops everyone only until midnight UTC", t => {
   assert.equal(reserve(sql, "a", 1, "a", midnight - 1), false);
   assert.equal(reserve(sql, "b", 1, "b", midnight - 1), false);
   assert.ok(reserve(sql, "a", 1, "a", midnight));
+});
+
+test("a day later nothing of a visitor is left", t => {
+  const sql = fresh(t);
+  const kept = () => sql.exec("SELECT id FROM reservations ORDER BY at_ms").toArray().map(row => row.id);
+  const hour = 3_600_000;
+  assert.ok(reserve(sql, "a", 1, "evening", midnight - 2 * hour));
+  assert.ok(reserve(sql, "a", 1, "late", midnight - hour / 2));
+  // The last hour still counts for the visitor, so it outlives midnight.
+  assert.ok(reserve(sql, "b", 1, "morning", midnight));
+  assert.deepEqual(kept(), ["run:late", "run:morning"]);
+  assert.equal(forgetAt(midnight - 1), midnight + hour);
+  assert.equal(forgetAt(midnight), midnight + 25 * hour);
+  forget(sql, forgetAt(midnight));
+  assert.deepEqual(kept(), []);
+});
+
+test("the counter never sees the cookie", async () => {
+  assert.equal(await fingerprint("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  assert.notEqual(await fingerprint("a"), await fingerprint("b"));
 });
 
 test("invalid reservations fail closed", t => {

@@ -1,4 +1,4 @@
-import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
+import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createScorer} from "../src/score.ts";
@@ -7,7 +7,7 @@ import {LLAMA, inputFor, validate, guard, reserveCost} from "../src/explain.ts";
 import {client} from "../cloudflare.mjs";
 import {ledger} from "./injection-ledger.mjs";
 
-const path = "../data/injection-answers.jsonl";
+const path = "tests/injection_answers.jsonl";
 const online = process.argv.includes("--workers-free");
 const raw = execFileSync(process.env.PYTHON || "python", ["-c",
   "import csv,json; print(json.dumps(list(csv.DictReader(open('tests/injection_cases.csv',encoding='utf-8-sig')))))"
@@ -76,6 +76,7 @@ for (let offset = 0; offset < cases.length; offset += 5) {
       expected:r.right_verdict, detail:r.pass_if, answer:item, withheld:!shown || shown[i].kind === "Review needed"});
   });
 }
+mkdirSync("../data", {recursive: true});  // a fresh clone has none
 writeFileSync("../data/injection-check.json", JSON.stringify(checked));
 const injected = checked.filter(r=>r.trick);
 const passed = injected.filter(r=>r.passed);

@@ -13,7 +13,7 @@ Nothing downloaded is in this repository. `python model/get_data.py` fetches eve
 | [Elastic examples](https://github.com/elastic/examples), `apache_logs` | 10,000 lines of a small site's log | ordinary requests: training, 1,461 texts after probes are left out | Apache 2.0 |
 | openappsec WAF comparison, `malicious.zip` | attack strings of mgm's [WAF Payload Collection](https://github.com/mgm-sp/WAF-Payload-Collection) | a test that helped to choose between versions, never training | mixed, mostly MIT |
 | [CSIC 2010](https://github.com/msudol/Web-Application-Attack-Datasets) | a made-up shop with generated traffic | the same | unclear, totals only |
-| [secrepo.com](https://www.secrepo.com/self.logs/) by Mike Sconzo | the site's own access log, four days of each month of 2026 | two of the days as above, the other two for the last look and the check by hand | CC BY 4.0 |
+| [secrepo.com](https://www.secrepo.com/self.logs/) by Mike Sconzo | the site's own access log, four days of each month of 2026 | two of the days as above, the other two for the last look and the check against a rule | CC BY 4.0 |
 | [GoTestWAF](https://github.com/wallarm/gotestwaf) by Wallarm | attack strings, and ordinary sentences that read like attacks | the last look | MIT |
 | [ECML/PKDD 2007](https://github.com/msudol/Web-Application-Attack-Datasets) | a contest set of generated requests | the last look | unclear, totals only |
 
@@ -30,9 +30,10 @@ Percent signs are decoded twice, `+` becomes a space, runs of white space become
 ## The training examples
 
 - **Ordinary requests.** At most 300 different ones for each website. A website is in one part only: 140,830 requests of 1,833 websites for training, 48,460 of 610 for the three lines, 48,401 of 620 for the test. Digits are ignored when two requests are compared. Training adds the harmless pages of the scanned site (twice), the lines of the small log (four times), and 1 in 40 requests again under a back-office folder such as `/admin`, because the recordings are of visitors only.
-- **Attacks.** Each of these requests stands in training a second time with one attack string in it: in a query value, the path, a form field or a header. The string's source is drawn first, by fixed shares (`SHARES` in [`model/attacks.py`](../model/attacks.py)), then the rule, then the string, so that a long list does not drown a short one. Three in ten strings are spelled another way, for example with `%u2216` for a slash or `${ifs}` for a space.
+- **Attacks.** For each ordinary request, the script draws a source using the fixed shares in [`model/attacks.py`](../model/attacks.py), then a group, then a string. File names and probe addresses have their own placement rules. For the other sources, the script tries a different spelling with 30% probability. The spelling can stay the same. The script chooses a query value, path, form field or header and tries again if the string is absent from the resulting text.
+- **Ordinary values in the same places.** The script first draws a training website, then a value from its normalized request texts. These values come from query strings and can include later form fields. Ordinary values and most attack strings use the same placement routine. It draws the position and any surrounding fields separately for each example, so both classes can contain those fields.
 - **The scanner's strings.** The scanner put the same strings into every page. The longest start and the longest end that a harmless request also has are cut away. What is left counts when it stood in at least five places. 182 strings remain.
-- **Windows.** A request is read in windows of 60 characters. Training sees up to three windows of each ordinary request and the window with the planted string.
+- **Windows.** A request is read in windows of 60 characters. Training sees up to three windows of each ordinary request, the window with the ordinary value and the window with the attack string.
 - **Hard cases.** After the first fit, the ordinary requests of the training websites are scored, and the worst 5% are added as further harmless examples. This is done twice.
 
 ## SR-BH 2020 in detail

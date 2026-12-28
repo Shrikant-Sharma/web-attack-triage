@@ -51,7 +51,12 @@ Drafted with Claude.
 ## Ordinary requests from real websites
 
 An attack is an ordinary request with something in it that doesn't belong. So the examples are made that way: requests recorded on 1,833 real websites, each once as it is and once with an attack string put into it.
-The two differ in nothing else. The string is all the model can learn.
+
+I first wrote here that the two differ in nothing else. That was wrong. A review of the code found that the string often came with other form fields, and the script added those fields only to attacks. The model learned them.
+
+Now each request stands there a third time, with an ordinary value put into the same kind of place. Both kinds of example can have the extra fields. The new model finds somewhat fewer attacks and raises fewer false alarms on ordinary forms and sentences.
+
+Of the 20,000 requests with an ordinary value in [the test](results/model.md), 4,366 had that value put in a form. On those same forms the previous model called 1,492 “attack” and the new model called 3.
 
 Drafted with Claude.
 
@@ -76,9 +81,9 @@ The lines for "attack" and "likely attack" are set on 610 websites of their own,
 
 Drafted with Claude.
 
-## One look at the end
+## Tests kept for last
 
 While I chose between versions, some tests were looked at again and again, and each look flatters the model. So three sets stayed closed until there was nothing left to choose: GoTestWAF, the contest set of 2007 and 24 days of a real server log.
-Their numbers stand in the results as they came out, the bad ones too.
+They were opened, and later the training examples had to change (see above), so everything ran again. I made no choice with their numbers, but I can't call them unseen any more. They stand in the results as they came out, the bad ones too.
 
 Drafted with Claude.
