@@ -7,8 +7,11 @@ import { createScorer } from "./score";
 import { readRequests, splitLines, type Parsed } from "./read";
 import { batches, type Job, type Line, type Outcome, type Run, type Scored } from "./run";
 
+import { fallback } from "./explain";
+import { explain } from "./inference";
+
+export { ExplanationQuota } from "./quota";
 const scoreRequest = createScorer(new Int8Array(weights), model);
-const unavailable = "Explanations are unavailable. The scores still work.";
 
 export class ChatAgent extends AIChatAgent<Env> {
   static readonly scoreRequest = scoreRequest;
@@ -105,8 +108,9 @@ export class TriageWorkflow extends WorkflowEntrypoint<Env, Job> {
       const top = await step.do("worst", () => agent.worst(run));
       let outcome: Outcome = {explanations: []};
       if (top.some(r => r.label !== "clean")) {
-        outcome = await step.do("explain", {retries: {limit: 0, delay: "1 second"}},
-          async (): Promise<Outcome> => ({explanations: [], note: unavailable}));
+        outcome = await step.do("explain", {retries: {limit: 0, delay: "1 second"}, timeout: "45 seconds"},
+          () => explain(this.env, owner, event.instanceId, top))
+          .catch(() => fallback(top));
       }
       await step.do("save explanations", () => agent.finish(run, outcome));
       return {run};

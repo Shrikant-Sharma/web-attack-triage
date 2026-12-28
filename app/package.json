@@ -16,7 +16,9 @@
     "check": "npm run types && tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
     "benchmark": "node tests/speed.mjs",
-    "test:workflow": "vite build && node tests/workflow.mjs"
+    "test:workflow": "vite build && node tests/workflow.mjs",
+    "test:injection": "node tests/injection.mjs",
+    "dev:ai": "vite dev --mode live"
   },
   "dependencies": {
     "@cloudflare/ai-chat": "^0.9.3",

@@ -24,3 +24,19 @@ In real use the model only meets requests that come after its training.
 Attacks come in bursts of near copies. A random split puts copies on both sides, so the model is graded on what it has already seen and looks better than it is.
 
 Drafted with Claude
+
+## What the language model sees
+
+An analyst first needs to understand the few worst lines, and every call to the language model costs time and part of a daily allowance. So it sees five requests at most, in one call.
+The fixed form lets the app check each answer. An answer that doesn't fit is thrown away, and a plain sentence built from the marked text takes its place.
+Strangers write these lines, so one can carry orders for the model. It can't touch the score, so the worst such an order can do is spoil an explanation.
+
+Drafted with Claude.
+
+## Keeping corrections
+
+A correction is one person's opinion about one request. It's worth keeping and showing beside the score, so the next reader sees both.
+It never retrains the model by itself. One wrong click would change the scores for everyone, an attacker could teach the model to let his requests through, and the results I measured would no longer describe the model that is running.
+The corrections can be downloaded. Retraining is a step I take on purpose, with corrections checked by hand and a new test on later days.
+
+Drafted with Claude.

@@ -1,0 +1,28 @@
+const hour = 3_600_000;
+const utcDay = (now: number) => Math.floor(now / (24 * hour)) * 24 * hour;
+const dailyLimit = 8_000;
+
+export function initialize(sql: SqlStorage) {
+  sql.exec(`CREATE TABLE IF NOT EXISTS reservations (
+    id TEXT PRIMARY KEY, visitor TEXT, at_ms INTEGER NOT NULL, cost INTEGER NOT NULL
+  )`);
+  sql.exec("CREATE INDEX IF NOT EXISTS recent ON reservations(at_ms)");
+}
+
+export function reserve(sql: SqlStorage, visitor: string, cost: number, key: string, now: number) {
+  if (!visitor || !key || !Number.isFinite(cost) || cost <= 0 || cost > dailyLimit) return false;
+  // The tests and the reservation are one atomic write. A workflow replay or
+  // an ambiguous network failure must never spend the allowance twice.
+  return sql.exec(`INSERT OR IGNORE INTO reservations (id, visitor, at_ms, cost)
+    SELECT ?, ?, ?, ?
+    WHERE (SELECT COALESCE(SUM(cost), 0) FROM reservations WHERE at_ms >= ?) <= ?
+      AND (SELECT COUNT(*) FROM reservations WHERE at_ms > ? AND visitor = ?) < 10
+    RETURNING 1`, "run:" + key, visitor, now, Math.ceil(cost), utcDay(now),
+    dailyLimit - Math.ceil(cost), now - hour, visitor).toArray().length === 1;
+}
+
+export function exhaust(sql: SqlStorage, now: number) {
+  // Other uses of the same Cloudflare account can consume the free allocation.
+  sql.exec("INSERT OR IGNORE INTO reservations VALUES (?, NULL, ?, ?)",
+    "stop:" + utcDay(now), now, dailyLimit);
+}

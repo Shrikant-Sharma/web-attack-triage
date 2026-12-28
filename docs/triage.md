@@ -9,3 +9,15 @@ The [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/) r
 Score steps take up to 50 requests. A second limit of 18,000 UTF-16 units per batch reduces CPU pressure from long inputs. No local benchmark guarantees compliance with the 10 ms production CPU limit. Each save uses the run and line as its primary key and ignores duplicate writes. Scores are readable while explanations are pending. Only the five lowest scores go to the explanation step and clean-only runs skip it.
 
 From `app/`, use `npm ci`, `npm run check`, `npm test` and `npm run test:workflow`. The last command runs the built Worker with a local Workflow and SQLite Durable Objects in Miniflare.
+
+## Explanations and the free allowance
+
+`npm run dev` runs locally with remote bindings disabled. A missing provider uses a fixed sentence with marked text. The optional `npm run dev:ai` needs a signed-in account, a functioning [remote preview](https://developers.cloudflare.com/workers/vite-plugin/reference/api/) and enough Workers Free allowance. It will use real inference. No deployment is needed to run the tests.
+
+The model receives the lowest scoring lines as a JSON list. Common sensitive fields are masked, but automatic masking is incomplete. Each explanation must use its original line number, a listed attack kind, a short meaning and a next check, with at most 60 words in total. A malformed batch is discarded. The model never supplies a score. [JSON mode](https://developers.cloudflare.com/workers-ai/features/json-mode/) cannot guarantee a valid response.
+
+One SQLite Durable Object reserves a conservative upper estimate before each call. It counts serialized input bytes plus framing, reserves the entire output allowance, and rounds up using the model's [Neuron prices](https://developers.cloudflare.com/workers-ai/platform/pricing/). No second attempt is made on a failed inference. The app stops before exceeding 8,000 estimated Neurons per UTC day or 10 calls in a rolling hour for a browser session. Starting a different session resets the visitor count but cannot reset the shared daily cap. Provider exhaustion blocks subsequent calls until midnight UTC. Other workloads share the account allowance.
+
+## Testing with synthetic instructions
+
+The supplied `app/tests/injection_cases.csv` is local and ignored. From `app/`, `npm run test:injection` reads the stored answers without network calls. To run missing batches after confirming the free allowance, use `npm run test:injection -- --workers-free`. The CLI needs Python, uses the same request builder as the Worker and keeps a separate daily test ledger under `data/`. Its request hashes distinguish prompt versions. It stops on a provider error and never silently retries an ambiguous submission. See [the results](../results/injection.md).

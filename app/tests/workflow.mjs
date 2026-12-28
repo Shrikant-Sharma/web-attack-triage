@@ -9,7 +9,8 @@ const files = ["index.js", ...readdirSync(root + "/assets").map(a => "assets/" +
 const mf = new Miniflare({
   modulesRoot: root, compatibilityDate: "2026-06-11", compatibilityFlags: ["nodejs_compat"],
   modules: files.map(f => ({type: f.endsWith(".bin") ? "Data" : "ESModule", path: root + "/" + f})),
-  durableObjects: {ChatAgent: {className: "ChatAgent", useSQLite:true}},
+  durableObjects: {ChatAgent: {className: "ChatAgent", useSQLite:true},
+    QUOTA:{className:"ExplanationQuota",useSQLite:true}},
   workflows: {TRIAGE: {name: "web-attack-triage-run", className:"TriageWorkflow"}}
 });
 
@@ -47,6 +48,13 @@ try {
   assert.equal(run.rows.at(-1).line, 1);
   for (let i = 1; i < 199; i++) assert.ok(run.rows[i - 1].score <= run.rows[i].score);
   assert.equal(await api("/" + run.id, undefined, false), null);
+  const clean = await analyze("GET /about");
+  assert.equal(clean.explanations.length, 0);
+  const flagged = await analyze(["GET /.git/", "GET /about", "GET /login", "GET /", "GET /docs", "GET /cart"].join("\n"));
+  assert.equal(flagged.explanations.length, 5);
+  assert.deepEqual(flagged.explanations.map(x => x.line), flagged.rows.slice(0,5).map(x => x.line));
+  assert.ok(flagged.note.includes("offline"));
+  assert.ok(flagged.rows[0].score <= 20);
   const next = await analyze("not a request");
   assert.notEqual(run.id, next.id);
   assert.equal(next.explanations.length, 0);

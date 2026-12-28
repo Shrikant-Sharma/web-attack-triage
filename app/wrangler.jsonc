@@ -18,6 +18,10 @@
       {
         "class_name": "ChatAgent",
         "name": "ChatAgent"
+      },
+      {
+        "class_name": "ExplanationQuota",
+        "name": "QUOTA"
       }
     ]
   },
@@ -27,6 +31,12 @@
         "ChatAgent"
       ],
       "tag": "v1"
+    },
+    {
+      "new_sqlite_classes": [
+        "ExplanationQuota"
+      ],
+      "tag": "v2"
     }
   ],
   "workflows": [
@@ -35,5 +45,9 @@
       "name": "web-attack-triage-run",
       "class_name": "TriageWorkflow"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  }
 }
