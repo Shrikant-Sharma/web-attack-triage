@@ -134,3 +134,13 @@ Drafted with Claude.
 ```
 
 Recorded the author’s reason for keeping corrections separate from retraining.
+
+## 2026-12-28 08:02 EST
+
+```text
+The new model and the small app changes are in web-attack-triage_new-model.zip in my Downloads folder. Claude wrote them.\
+\
+Unzip it outside the project, read BRIEF_2.md inside, and do its steps in order. Wait at every STOP. Deploy nothing before my yes.
+```
+
+Applied the second brief, drafted on December 28, 2026 with Claude, and the files Claude wrote for it. Kept the blind review separate and the original README in place.

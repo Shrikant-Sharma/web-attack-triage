@@ -1,12 +1,10 @@
-# Scoring speed in Node
+# Scoring speed
 
-| Measure | Median | 99th percentile |
-|---|---:|---:|
-| Time per request (µs) | 21.40 | 118.90 |
-| Request length (Unicode code points) | 204 | 570 |
+| Measure | Median | 99th percentile | Longest |
+|---|---:|---:|---:|
+| Time for a request (µs) | 29 | 701 | 3816 |
+| Characters in a request | 157.5 | 4000 | 4000 |
 
-Node v25.8.2 on AMD Ryzen 7 4800H with Radeon Graphics. The sample contains 10,000 held-out rows selected without replacement using seed 2026. Repeated texts are retained.
+10,000 requests of websites that training never saw, drawn at random. Node v25.8.2 on AMD Ryzen 7 4800H with Radeon Graphics, one thread, after 1,000 calls to warm up. The time covers hashing, all windows, the score and the marked evidence. It leaves out reading the log line.
 
-After 1,000 warm-up calls, one thread scored each canonical request once. A monotonic timer measured normalization, feature hashing, scoring and evidence selection together. The median averages the two middle values. The 99th percentile uses nearest rank.
-
-These local wall times include timer overhead and possible scheduling pauses. They exclude file loading, log parsing, sorting and network calls. They cannot establish Worker CPU usage.
+A Worker on the free plan has 10 ms of processor time for a step. A step scores at most 25 requests or 6,000 characters, because the first calls in a fresh Worker are several times slower than these. The clock inside a Worker stands still during a calculation, so this was measured in Node.

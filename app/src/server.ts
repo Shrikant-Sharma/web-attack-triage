@@ -13,6 +13,7 @@ import { fallback } from "./explain";
 import { explain } from "./inference";
 
 export { ExplanationQuota } from "./quota";
+const KEEP_SECONDS = 30 * 24 * 60 * 60;  // the page says 30 days
 const scoreRequest = createScorer(new Int8Array(weights), model);
 
 export class ChatAgent extends AIChatAgent<Env> {
@@ -34,6 +35,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
   async begin(input: string) {
     const [{id}] = this.sql<{id:number}>`INSERT INTO runs(phase) VALUES ('reading') RETURNING id`;
+    await this.schedule(KEEP_SECONDS, "expire", id);
     // Input can exceed the Workflow event limit even with 200 valid Unicode lines.
     const lines = splitLines(input);
     for (let i = 0; i < lines.length; i += 25) {
@@ -41,6 +43,15 @@ export class ChatAgent extends AIChatAgent<Env> {
       this.sql`INSERT INTO inputs VALUES (${id}, ${i}, ${content})`;
     }
     return id;
+  }
+
+  // Each saved run removes itself, whether or not the visitor returns.
+  async expire(run: number) {
+    this.sql`DELETE FROM inputs WHERE run=${run}`;
+    this.sql`DELETE FROM findings WHERE run=${run}`;
+    this.sql`DELETE FROM corrections WHERE run=${run}`;
+    this.sql`DELETE FROM conversation WHERE run=${run}`;
+    this.sql`DELETE FROM runs WHERE id=${run}`;
   }
 
   async prepare(run: number) {
@@ -69,7 +80,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
   async worst(run: number): Promise<Scored[]> {
     const top = this.sql<{result:string}>`SELECT result FROM findings
-      WHERE run=${run} AND score < 100 ORDER BY score,line LIMIT 5`.map(r => JSON.parse(r.result));
+      WHERE run=${run} AND score <= 80 ORDER BY score,line LIMIT 5`.map(r => JSON.parse(r.result));
     this.sql`UPDATE runs SET phase='explaining' WHERE id=${run} AND phase='scoring'`;
     return top;
   }
@@ -91,8 +102,8 @@ export class ChatAgent extends AIChatAgent<Env> {
       SELECT line,label,reason FROM corrections WHERE run=${id} ORDER BY id`;
     const conversation = this.sql<Run["conversation"][number]>`
       SELECT question,answer FROM conversation WHERE run=${id} ORDER BY id`;
-    const latest = this.sql<{last:number}>`SELECT MAX(id) AS last FROM runs`[0].last;
-    return { id, phase, rows, latest, corrections, conversation, explanations: [], ...(outcome ? JSON.parse(outcome) : {}) };
+    const [ids] = this.sql<{oldest:number;latest:number}>`SELECT MIN(id) AS oldest, MAX(id) AS latest FROM runs`;
+    return { id, phase, rows, ...ids, corrections, conversation, explanations: [], ...(outcome ? JSON.parse(outcome) : {}) };
   }
 
   async correct(run: number, line: number, label: string, reason: string) {
@@ -127,7 +138,7 @@ export class TriageWorkflow extends WorkflowEntrypoint<Env, Job> {
           return block.map((row): Line => {
             if (row.unreadable) return {...row, unreadable: true};
             const {score, label, spans} = scoreRequest(row.text);
-            return {line: row.line, text: row.text, score, label, spans};
+            return {...row, score, label, spans};
           });
         });
         // Publish each batch before inference. Replaying a save cannot duplicate a line.
@@ -135,7 +146,7 @@ export class TriageWorkflow extends WorkflowEntrypoint<Env, Job> {
       }
       const top = await step.do("worst", () => agent.worst(run));
       let outcome: Outcome = {explanations: []};
-      if (top.some(r => r.label !== "clean")) {
+      if (top.length) {
         outcome = await step.do("explain", {retries: {limit: 0, delay: "1 second"}, timeout: "45 seconds"},
           () => explain(this.env, owner, event.instanceId, top))
           .catch(() => fallback(top));
@@ -151,7 +162,7 @@ export class TriageWorkflow extends WorkflowEntrypoint<Env, Job> {
 
 function json(data: unknown, status = 200, owner?: string) {
   const headers = new Headers({"Cache-Control":"no-store", "X-Content-Type-Options":"nosniff"});
-  if (owner) headers.set("Set-Cookie", "triage=" + owner + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000");
+  if (owner) headers.set("Set-Cookie", "triage=" + owner + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + KEEP_SECONDS);
   return Response.json(data, {status, headers});
 }
 
@@ -163,15 +174,16 @@ export default {
     const origin = request.headers.get("Origin");
     if (origin && origin !== url.origin) return json({error:"Same origin required"}, 403);
     const existing = request.headers.get("Cookie")?.match(/(?:^|;\s*)triage=([0-9a-f-]{36})(?:;|$)/)?.[1];
-    const owner = existing ?? crypto.randomUUID();
-    const agent = await session(env, owner);
     const id = Number(path[1] ?? 0);
     const action = path[2];
-    if (request.method === "GET" && !action) {
-      return json(await agent.snapshot(id), 200, existing ? undefined : owner);
+    // Looking at the page stores nothing. A visitor's first run creates the cookie and the storage.
+    if (!existing && (id || request.method === "GET")) {
+      return action ? json({error:"No saved run."}, 404) : json(null);
     }
+    const owner = existing ?? crypto.randomUUID();
+    if (request.method === "GET" && !action) return json(await (await session(env, owner)).snapshot(id));
     if (request.method === "GET" && action === "corrections.csv") {
-      const run = await agent.snapshot(id);
+      const run = await (await session(env, owner)).snapshot(id);
       if (!run) return json({error:"No saved run."}, 404);
       return new Response(csv(run), {headers: {
         "Content-Type":"text/csv; charset=utf-8", "Cache-Control":"no-store",
@@ -184,6 +196,7 @@ export default {
     if (Number(request.headers.get("Content-Length")) > 5000000) return json({error:"Input too large"}, 413);
     const body = await request.json<Record<string,unknown>>().catch(() => null);
     if (action === "correct") {
+      const agent = await session(env, owner);
       const {line, label, reason} = body ?? {};
       if (typeof line !== "number" || !Number.isInteger(line) || typeof label !== "string" ||
           typeof reason !== "string" || !reason.trim() || reason.length > 500 ||
@@ -193,6 +206,7 @@ export default {
       return json(await agent.snapshot(id));
     }
     if (action === "ask") {
+      const agent = await session(env, owner);
       const question = body?.question;
       if (typeof question !== "string" || !question.trim() || question.length > 500 ||
           !await agent.ask(id, question.trim())) {
@@ -205,6 +219,7 @@ export default {
     try { splitLines(body.input); } catch {
       return json({error:"Use at most 200 lines and 4,000 characters per line."}, 400);
     }
+    const agent = await session(env, owner);
     const run = await agent.begin(body.input);
     try {
       await env.TRIAGE.create({params: {owner, run}});
@@ -212,6 +227,7 @@ export default {
       await agent.finish(run, {explanations: [], note:"Could not start the run."}, true);
       return json({error:"Could not start the run."}, 503);
     }
-    return json({id:run}, 202, existing ? undefined : owner);
+    // Each run renews the cookie, so that it lasts as long as the newest run.
+    return json({id:run}, 202, owner);
   }
 } satisfies ExportedHandler<Env>;

@@ -2,11 +2,11 @@
 
 ## Workflow
 
-The Worker keeps each browser's run numbers in a separate SQLite-backed chat agent. An HTTP-only cookie selects that agent. Clearing the cookie loses access to its runs. Use redacted examples. Request text is stored, including any unrecognized lines.
+The Worker keeps each browser's run numbers in a separate SQLite-backed chat agent. An HTTP-only cookie selects that agent. Clearing the cookie loses access to its runs. Use redacted examples. Request text is stored, including any unrecognized lines, and deleted after 30 days. Opening the page stores nothing: the cookie and the storage are made with the first run.
 
 The [Workflow](https://developers.cloudflare.com/workflows/build/workers-api/) receives a run number and session reference. The agent holds the input in chunks because the [Workflow event limit](https://developers.cloudflare.com/workflows/reference/limits/) is 1 MiB. Read validates up to 200 physical lines of 4,000 Unicode characters each. Apache combined log entries and raw request lines are accepted. Raw headers follow a request line. Separate a body from its headers with a blank line. Each complete raw request must fit 4,000 characters. Invalid lines remain visible with their original line number.
 
-Score steps take up to 50 requests. A second limit of 18,000 UTF-16 units per batch reduces CPU pressure from long inputs. No local benchmark guarantees compliance with the 10 ms production CPU limit. Each save uses the run and line as its primary key and ignores duplicate writes. Scores are readable while explanations are pending. Only the five lowest scores go to the explanation step and clean-only runs skip it.
+Score steps take up to 25 requests. A second limit of 6,000 UTF-16 units per batch reduces CPU pressure from long inputs. No local benchmark guarantees compliance with the 10 ms production CPU limit. Each save uses the run and line as its primary key and ignores duplicate writes. Scores are readable while explanations are pending. At most five requests go to the explanation step, the worst first, and none that is "clean".
 
 From `app/`, use `npm ci`, `npm run check`, `npm test` and `npm run test:workflow`. The last command runs the built Worker with a local Workflow and SQLite Durable Objects in Miniflare.
 
@@ -14,7 +14,7 @@ From `app/`, use `npm ci`, `npm run check`, `npm test` and `npm run test:workflo
 
 `npm run dev` runs locally with remote bindings disabled. A missing provider uses a fixed sentence with marked text. The optional `npm run dev:ai` needs a signed-in account, a functioning [remote preview](https://developers.cloudflare.com/workers/vite-plugin/reference/api/) and enough Workers Free allowance. It will use real inference. No deployment is needed to run the tests.
 
-The model receives the lowest scoring lines as a JSON list. Common sensitive fields are masked, but automatic masking is incomplete. Each explanation must use its original line number, a listed attack kind, a short meaning and a next check, with at most 60 words in total. A malformed batch is discarded. The model never supplies a score. [JSON mode](https://developers.cloudflare.com/workers-ai/features/json-mode/) cannot guarantee a valid response.
+The model receives the lowest scoring lines as a JSON list. It sees the text that the score reads, with the method in front. An ordinary header never reaches it. Common sensitive fields are masked, but automatic masking is incomplete. Each explanation must use its original line number, a listed attack kind, a short meaning and a next check, with at most 60 words in total. A malformed batch is discarded. The model never supplies a score. [JSON mode](https://developers.cloudflare.com/workers-ai/features/json-mode/) cannot guarantee a valid response.
 
 One SQLite Durable Object reserves a conservative upper estimate before each call. It counts serialized input bytes plus framing, reserves the entire output allowance, and rounds up using the model's [Neuron prices](https://developers.cloudflare.com/workers-ai/platform/pricing/). No second attempt is made on a failed inference. The app stops before exceeding 8,000 estimated Neurons per UTC day or 10 calls in a rolling hour for a browser session. Starting a different session resets the visitor count but cannot reset the shared daily cap. Provider exhaustion blocks subsequent calls until midnight UTC. Other workloads share the account allowance.
 
@@ -24,7 +24,7 @@ The supplied `app/tests/injection_cases.csv` is local and ignored. From `app/`, 
 
 ## Using the review page
 
-From `app/`, start `npm run dev` and open the local address it prints. Select **Try an example** to fill the editor, then **Analyze requests**. The lowest score appears first. The highlights show which parts of the normalized request contributed to the score. Unreadable lines appear at the end without a score. The theme button switches between light and dark mode.
+From `app/`, start `npm run dev` and open the local address it prints. Select **Try an example** to fill the editor, then **Analyze requests**. The lowest score appears first. The request is shown as the model reads it (see [the data notes](data.md)). The highlights show what raised the score. A clean request has none. Unreadable lines appear at the end without a score. The theme button switches between light and dark mode.
 
 Choose **Wrong?** on a scored row, select a different class and give a reason. The latest correction appears beside the request. **Download corrections** exports the full correction history for that run. Neither the score nor the trained weights change. Use the arrows beside the run number to revisit saved runs in this browser.
 

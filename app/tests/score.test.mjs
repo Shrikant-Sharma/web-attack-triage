@@ -9,132 +9,113 @@ const model = read("../src/model.json");
 const weights = new Int8Array(readFileSync(file("../src/weights.bin")));
 const score = createScorer(weights, model);
 const encode = text => new TextEncoder().encode(text);
-const index = text => Math.abs(murmur(encode(text))) % (2 ** 18);
-
-function check(result, margin, expected, count, i) {
-  const error = Math.abs(result.margin - margin);
-  assert.ok(error <= 1e-6, "Margin mismatch on case " + i);
-  assert.equal(result.count, count, "Feature count on case " + i);
-  assert.equal(result.score, expected, "Display score on case " + i);
-  assert.equal(result.label, classOf(expected));
-  return error;
-}
+const SIZE = 2 ** 19;
+const index = text => Math.abs(murmur(encode(text))) % SIZE;
 
 function checkSpans(text, spans) {
   assert.ok(spans.length <= 3);
   let last = Infinity;
   for (const [i, span] of spans.entries()) {
     assert.ok(span.start >= 0 && span.end <= text.length && span.end > span.start);
-    assert.ok(text.slice(span.start, span.end) === span.text);
-    assert.ok(span.contribution > 0 && span.contribution <= last);
-    last = span.contribution;
-    for (const other of spans.slice(0, i)) {
-      assert.ok(span.end <= other.start || span.start >= other.end);
-    }
+    assert.equal(text.slice(span.start, span.end), span.text);
+    assert.ok(span.weight > 0 && span.weight <= last);
+    last = span.weight;
+    for (const other of spans.slice(0, i)) assert.ok(span.end <= other.start || span.start >= other.end);
   }
 }
 
-test("signed MurmurHash3 and binary feature counts", () => {
-  assert.equal(weights.byteLength, 262144);
+function compare(texts, expected) {
+  let largest = 0;
+  for (const [i, text] of texts.entries()) {
+    const [margin, shown, count] = expected[i];
+    const result = score(text);
+    largest = Math.max(largest, Math.abs(result.margin - margin));
+    assert.ok(Math.abs(result.margin - margin) <= 1e-6, "Margin of case " + i);
+    assert.equal(result.score, shown, "Score of case " + i);
+    assert.equal(result.count, count, "Pieces of case " + i);
+    assert.equal(result.label, classOf(shown));
+    checkSpans(text, result.spans);
+  }
+  return largest;
+}
+
+test("MurmurHash3 gives the signed values that scikit-learn uses", () => {
+  assert.equal(weights.byteLength, SIZE);
   assert.equal(murmur(encode("foo")), -156908512);
   assert.equal(murmur(encode("hello")), 613153351);
+});
+
+test("each different piece counts once in a window", () => {
   assert.equal(score("").margin, model.intercept);
-  assert.equal(score("é🙂").count, 0);
+  assert.equal(score("é").count, 0);
+  assert.equal(score("é🙂").count, 1);
   assert.equal(score("aaaaaaaaaaaaaaaa").count, 3);
-  assert.equal(score("a  \t\nb").margin, score("a b").margin);
-  assert.equal(score("A\tB").count, 1);
-  assert.equal(score("A\tB").margin, weights[index("a\tb")] * model.scale + model.intercept);
-  const found = new Map();
-  for (let i = 100; i < 10000; i++) {
-    const key = index(String(i));
-    if (found.has(key)) {
-      const text = found.get(key) + " " + i;
-      const expected = new Set();
-      for (let n = 3; n <= 5; n++)
-        for (let j = 0; j + n <= text.length; j++) expected.add(index(text.slice(j, j + n)));
-      assert.equal(score(text).count, expected.size);
-      return;
-    }
-    found.set(key, String(i));
+  const w = new Int8Array(SIZE);
+  w[index("ab")] = 10;
+  const custom = createScorer(w, { ...model, scale: 1, intercept: 0 });
+  assert.ok(Math.abs(custom("abab").margin - 10 / Math.sqrt(5 + model.calm)) < 1e-12);
+});
+
+test("the worst window decides, wherever it stands", () => {
+  const w = new Int8Array(SIZE);
+  w[index("🙂<s")] = 40;
+  const custom = createScorer(w, { ...model, scale: 1, intercept: -1 });
+  const plain = "/é🙂/shop/item".repeat(40);
+  assert.equal(custom(plain).margin, -1);
+  assert.deepEqual(custom(plain).spans, []);
+  for (const cut of [0, 15, 280, plain.length]) {
+    const text = plain.slice(0, cut) + "🙂<s" + plain.slice(cut);
+    const result = custom(text);
+    assert.ok(result.margin > 0, "Cut " + cut);
+    assert.equal(result.spans.length, 1);
+    assert.equal(result.spans[0].start, cut);
+    assert.ok(result.spans[0].text.startsWith("🙂<s"));
   }
-  assert.fail("Expected a collision in the deterministic test set");
+});
+
+test("a mark ends at a word's edge, and a clean request has none", () => {
+  const w = new Int8Array(SIZE);
+  w[index("' o")] = 90;
+  w[index("=1")] = w[index("&c")] = -99;
+  w[index("ab")] = 90;
+  w[index("zz")] = 5;
+  const custom = createScorer(w, { ...model, scale: 1, intercept: 0 });
+  const marks = custom("/x?id=7' or 1=1&b=cabs&c=zz").spans.map(s => s.text);
+  assert.deepEqual(marks.sort(), ["' or", "cabs"]);
+  assert.deepEqual(createScorer(w, { ...model, scale: 1, intercept: -99 })("/x' or").spans, []);
 });
 
 test("ties stay on the less suspicious side of each class boundary", () => {
   for (const [value, label] of [[20, "attack"], [21, "likely attack"], [50, "likely attack"],
     [51, "likely clean"], [80, "likely clean"], [81, "clean"]]) assert.equal(classOf(value), label);
-  for (const [i, edge] of [[0, 20], [2, 50], [3, 80]]) {
+  for (const [i, edge] of [20, 50, 80].entries()) {
     assert.equal(displayScore(model.cuts[i], model.cuts), edge + 1);
     assert.equal(displayScore(model.cuts[i] + 1e-8, model.cuts), edge);
   }
-  assert.equal(displayScore(1, [1, 1, 1, 1]), 81);
+  assert.equal(displayScore(1, [1, 1, 1]), 81);
 });
 
-test("evidence follows the input through Unicode expansion and collapsed whitespace", () => {
-  const w = new Int8Array(262144);
-  w[index("a b")] = 10;
-  w[index("🙂xy")] = 8;
-  w[index("i\u0307z")] = 6;
-  w[index("xy/")] = 5;
-  const custom = createScorer(w, { ...model, scale: 1, intercept: 0 });
-  const input = "İZ/A \t B/🙂XY/A  B";
-  const {spans, count, margin} = custom(input);
-  checkSpans(input, spans);
-  assert.deepEqual(spans.map(s => s.text), ["A \t B", "🙂XY", "İZ"]);
-  assert.equal(spans[0].start, 3);
-  assert.ok(Math.abs(spans[0].contribution - 10 / Math.sqrt(count)) < 1e-12);
-  assert.ok(Math.abs(margin - 29 / Math.sqrt(count)) < 1e-12);
-  assert.deepEqual(custom("aa").spans, []);
+test("1,000 made-up texts get the numbers that Python saved", () => {
+  // The same rule as constructed() in model/export.py.
+  const pieces = ["a", "/a", "a b", "é", "ς", "🙂", "i̇", "a0/", "ß", "<b>", "../", "' or 1=1"];
+  const texts = Array.from({ length: 1000 }, (_, i) => pieces[i % 12].repeat(i % 40 + 1) + i + "/" + i * 7919);
+  compare(texts, read("./reference.json"));
 });
 
-test("1,000 constructed inputs match saved Python expectations without private data", () => {
-  const fragments = ["a", "/a", "a\tb", "A  B", "é", "Σ", "🙂", "İ", "\n\t ", "a0/", "\u0085", "ß"];
-  const rows = read("./reference.json");
-  assert.equal(rows.length, 1000);
-  rows.forEach(([margin, expected, count], i) => {
-    const text = fragments[i % fragments.length].repeat(i % 7 + 1) + i + "/" + i * 7919;
-    const result = score(text);
-    check(result, margin, expected, count, i);
-    checkSpans(text, result.spans);
-  });
-});
-
-const hasPrivate = existsSync(file("../../data/parity.json"));
-test("1,000 saved held-out requests match Python at both precisions",
-  {skip: hasPrivate ? false : "Run model/export.py to generate local inputs"}, () => {
-  const sample = read("../../data/speed.json").slice(0, 1000);
-  const reference = read("../../data/parity.json");
-  const fullBytes = readFileSync(file("../../data/full.f64"));
-  const full = createScorer(new Float64Array(fullBytes.buffer, fullBytes.byteOffset, 262144),
-                            {...model, scale: 1});
-  assert.equal(sample.length, 1000);
-  assert.equal(reference.length, 1000);
-  let maxInt = 0, maxFull = 0, drift = 0, classes = 0, scores = 0, three = 0;
-  for (const [i, text] of sample.entries()) {
-    const [margin, expected, count, original, shown] = reference[i];
-    const result = score(text);
-    maxInt = Math.max(maxInt, check(result, margin, expected, count, i));
-    maxFull = Math.max(maxFull, check(full(text), original, shown, count, i));
-    drift = Math.max(drift, Math.abs(original - margin));
-    scores += Number(expected !== shown);
-    classes += Number(classOf(expected) !== classOf(shown));
-    three += Number(result.spans.length === 3);
-    checkSpans(text, result.spans);
-  }
-  const {total, flags} = read("../../data/rounding.json");
-  assert.ok(flags[0] <= Math.floor(total / 1000) && flags[2] <= Math.floor(total / 100));
-  const report = [
-    "# Python and TypeScript scoring", "",
-    "The first 1,000 of the 10,000 held-out requests drawn without replacement using seed 2026 were scored in both languages. Python used scikit-learn. The tolerance is 0.000001 on the raw decision margin. Repeated text remains in the sample.", "",
-    "| Weights | Maximum absolute margin difference | Identical scores and classes |",
-    "|---|---:|---:|",
-    "| Signed 8-bit | " + maxInt.toExponential(4) + " | 1,000 / 1,000 |",
-    "| Original floating point | " + maxFull.toExponential(4) + " | 1,000 / 1,000 |", "",
-    "## Effect of rounding", "",
-    "The Worker uses " + weights.byteLength.toLocaleString("en-US") + " signed bytes and one scale factor. Holding the validation thresholds fixed, rounding changed " + scores + " displayed scores and " + classes + " classes in this sample. The largest absolute change to a raw margin was " + drift.toFixed(6) + ". The original model evaluation uses floating-point weights.", "",
-    "After rounding, the attack cutoff flagged " + flags[0] + " of " + total.toLocaleString("en-US") + " validation normals. The attack and likely attack classes together flagged " + flags[2] + ". The stricter evaluation cutoff flagged " + flags[1] + ". These counts cannot establish a production error rate.", "",
-    "## Evidence", "",
-    "Three disjoint positive spans were available on " + three.toLocaleString("en-US") + " of 1,000 requests. Each distinct feature contributes once at its first occurrence. The scorer chooses the largest remaining positive contribution that does not overlap a previously selected span. Ties favor the earliest position, then the shorter feature. With less evidence it returns fewer spans. Positions are zero-based UTF-16 offsets into the supplied text, with an exclusive end. Collisions make these local contributions approximate explanations.", ""
-  ].join("\n");
-  if (process.env.WRITE_PARITY === "1") writeFileSync(file("../../results/parity.md"), report);
+const local = existsSync(file("../../data/parity.json"));
+test("1,000 held-out requests get the same numbers in Python and TypeScript",
+  { skip: local ? false : "Run model/export.py first" }, () => {
+  const texts = read("../../data/speed.json").slice(0, 1000);
+  const largest = compare(texts, read("../../data/parity.json"));
+  if (process.env.WRITE_PARITY === "1") writeFileSync(file("../../results/parity.md"), [
+    "# Python and TypeScript give the same scores", "",
+    "Training and evaluation run in Python with scikit-learn. The Worker scores in TypeScript. "
+    + "1,000 requests of websites that training never saw were scored in both.", "",
+    "| Compared | Result |", "|---|---:|",
+    "| Same score from 1 to 99 | 1,000 / 1,000 |",
+    "| Same number of pieces in the worst window | 1,000 / 1,000 |",
+    "| Largest difference of a margin | " + largest.toExponential(1) + " |", "",
+    "1,000 made-up texts and 1,000 made-up raw requests (`app/tests/reference.json`, `app/tests/reading.json`) "
+    + "check the same without the downloaded data.", ""
+  ].join("\n"));
 });

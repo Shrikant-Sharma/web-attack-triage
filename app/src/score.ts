@@ -1,10 +1,10 @@
-const SIZE = 1 << 18;
+const SIZE = 1 << 19;
 const encoder = new TextEncoder();
 
-// Python's Unicode whitespace includes four separators and NEL but excludes BOM.
-const runs = /[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]{2,}/gu;
-
 export interface Model {
+  size: number;       // characters in a window
+  step: number;       // how far on the next window starts
+  calm: number;       // added to the count, so that a very short text is not judged on three pieces
   scale: number;
   intercept: number;
   cuts: number[];
@@ -14,8 +14,10 @@ interface Span {
   start: number;
   end: number;
   text: string;
-  contribution: number;
+  weight: number;
 }
+
+const wordPair = /^[\p{L}\p{N}_]{2}$/u;
 
 function mix(k: number) {
   k = Math.imul(k, 0xcc9e2d51);
@@ -43,101 +45,128 @@ export function murmur(bytes: Uint8Array, start = 0, end = bytes.length): number
   return h ^ (h >>> 16);
 }
 
-export function displayScore(risk: number, cuts: number[]) {
-  const [attack, , likely, watch] = cuts;
-  if (risk > attack) return 1 + Math.min(19, Math.floor(20 * Math.exp(attack - risk)));
-  if (risk > likely) return 21 + Math.min(29, Math.floor(30 * (attack - risk) / (attack - likely)));
-  if (risk > watch) return 51 + Math.min(29, Math.floor(30 * (likely - risk) / (likely - watch)));
-  return 99 - Math.floor(18 * Math.exp(risk - watch));
+export function displayScore(margin: number, cuts: number[]) {
+  const [attack, likely, watch] = cuts;
+  if (margin > attack) return 1 + Math.min(19, Math.floor(20 * Math.exp(attack - margin)));
+  if (margin > likely) return 21 + Math.min(29, Math.floor(30 * (attack - margin) / (attack - likely)));
+  if (margin > watch) return 51 + Math.min(29, Math.floor(30 * (likely - margin) / (likely - watch)));
+  return 99 - Math.floor(18 * Math.exp(margin - watch));
 }
 
 export function classOf(score: number) {
   return score <= 20 ? "attack" : score <= 50 ? "likely attack" : score <= 80 ? "likely clean" : "clean";
 }
 
-// A normalized code point can represent several input characters or share a
-// source character with another point (e.g. lowercasing dotted capital I).
-function offsets(input: string, bytes: Uint8Array) {
-  const starts: number[] = [], ends: number[] = [], byteAt: number[] = [];
-  for (let i = 0; i < bytes.length; ++i) {
-    if ((bytes[i] & 0xc0) !== 0x80) byteAt.push(i);
+// Where each character starts, in the string and in its UTF-8 bytes.
+function positions(text: string) {
+  const at: number[] = [], byteAt: number[] = [];
+  let i = 0, b = 0;
+  while (i < text.length) {
+    at.push(i);
+    byteAt.push(b);
+    const code = text.codePointAt(i)!;
+    i += code > 0xffff ? 2 : 1;
+    b += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
   }
-  byteAt.push(bytes.length);
-  let at = 0;
-  function copyTo(limit: number) {
-    while (at < limit) {
-      const symbol = String.fromCodePoint(input.codePointAt(at)!);
-      for (const _ of symbol.toLowerCase()) {
-        starts.push(at);
-        ends.push(at + symbol.length);
-      }
-      at += symbol.length;
-    }
-  }
-  for (const match of input.matchAll(runs)) {
-    copyTo(match.index!);
-    starts.push(at);
-    at += match[0].length;
-    ends.push(at);
-  }
-  copyTo(input.length);
-  return { starts, ends, byteAt };
+  at.push(i);
+  byteAt.push(b);
+  return { at, byteAt, length: at.length - 1 };
 }
 
-export function createScorer(weights: Int8Array | Float64Array, model: Model) {
-  if (weights.length !== SIZE || !(model.scale > 0) || model.cuts.length !== 4) {
+export function createScorer(weights: Int8Array, model: Model) {
+  if (weights.length !== SIZE || !(model.scale > 0) || model.cuts.length !== 3) {
     throw new Error("Invalid request model");
   }
-  // This is synchronous. Stamps avoid allocating a set or clearing it for every line.
+  // This is synchronous. Stamps avoid allocating a set or clearing it for every window.
   const seen = new Uint32Array(SIZE);
   let stamp = 0;
-
-  return function scoreRequest(input: string) {
+  function nextStamp() {
     stamp = (stamp + 1) >>> 0;
     if (stamp === 0) {
       seen.fill(0);
       stamp = 1;
     }
-    const text = input.toLowerCase().replace(runs, " ");
-    const bytes = encoder.encode(text);
-    const map = bytes.length === text.length && text.length === input.length &&
-      !/[^\x00-\x7f]/.test(input) ? null : offsets(input, bytes);
-    const length = map ? map.starts.length : text.length;
-    let sum = 0, count = 0;
-    const candidates: number[] = [];
-    for (let start = 0; start + 3 <= length; start++) {
-      const from = map ? map.byteAt[start] : start;
-      for (let end = start + 3; end <= length && end <= start + 5; end++) {
-        const to = map ? map.byteAt[end] : end;
-        const index = Math.abs(murmur(bytes, from, to)) & (SIZE - 1);
-        if (seen[index] === stamp) continue;
-        seen[index] = stamp;
-        count++;
-        const weight = weights[index];
-        sum += weight;
-        // Credit each contributing index to its first occurrence only.
-        if (weight > 0) {
-          candidates.push(weight, map ? map.starts[start] : start, map ? map.ends[end - 1] : end);
-        }
+  }
+
+  // Share each weight of the worst window among its characters. The stretches with the highest sums are the evidence.
+  function evidence(text: string, at: number[], index: Int32Array, from: number, to: number) {
+    const share = new Float64Array(to - from);
+    nextStamp();
+    for (let i = from; i + 2 <= to; i++) {
+      for (let n = 2; n <= 4 && i + n <= to; n++) {
+        const key = index[i * 3 + n - 2];
+        if (seen[key] === stamp) continue;
+        seen[key] = stamp;
+        for (let k = i; k < i + n; k++) share[k - from] += weights[key] / n;
       }
     }
-    const factor = model.scale / Math.sqrt(count || 1);
-    const margin = sum * factor + model.intercept;
-    const score = displayScore(margin, model.cuts);
+    // A stretch ends at a word's edge, so that nobody has to read half a word.
+    const joins = (i: number) => i > 0 && i < share.length && share[i] > -Infinity && share[i - 1] > -Infinity &&
+      wordPair.test(text.slice(at[from + i - 1], at[from + i + 1]));
     const spans: Span[] = [];
     while (spans.length < 3) {
-      let best = 0, start = 0, end = 0;
-      for (let i = 0; i < candidates.length; i += 3) {
-        if (candidates[i] <= best) continue;
-        const a = candidates[i + 1], b = candidates[i + 2];
-        if (spans.some(s => a < s.end && b > s.start)) continue;
-        best = candidates[i];
-        start = a;
-        end = b;
+      let best = 0, first = 0, last = 0, sum = 0, begin = 0;
+      for (let i = 0; i < share.length; i++) {
+        if (sum <= 0) {
+          sum = 0;
+          begin = i;
+        }
+        sum += share[i];
+        if (sum > best) {
+          best = sum;
+          first = begin;
+          last = i + 1;
+        }
       }
-      if (best === 0) break;
-      spans.push({ start, end, text: input.slice(start, end), contribution: best * factor });
+      // What weighs less than a quarter of the strongest stretch is noise.
+      if (best <= 0 || best < (spans[0]?.weight ?? 0) / 4) break;
+      while (joins(first)) first--;
+      while (joins(last)) last++;
+      share.fill(-Infinity, first, last);
+      const start = at[from + first], end = at[from + last];
+      spans.push({ start, end, text: text.slice(start, end), weight: best });
     }
+    return spans;
+  }
+
+  return function scoreRequest(text: string) {
+    const bytes = encoder.encode(text);
+    const { at, byteAt, length } = positions(text);
+    // One number for each piece of 2, 3 and 4 characters, by the place where it starts.
+    const index = new Int32Array(length * 3);
+    for (let start = 0; start + 2 <= length; start++) {
+      for (let n = 2; n <= 4 && start + n <= length; n++) {
+        index[start * 3 + n - 2] = Math.abs(murmur(bytes, byteAt[start], byteAt[start + n])) & (SIZE - 1);
+      }
+    }
+
+    // The most suspicious window speaks for the request. Each different piece counts once in it.
+    let margin = -Infinity, from = 0, count = 0;
+    for (let start = 0; ; start += model.step) {
+      if (start + model.size >= length) start = Math.max(0, length - model.size);
+      const to = Math.min(length, start + model.size);
+      let sum = 0, pieces = 0;
+      nextStamp();
+      for (let i = start; i + 2 <= to; i++) {
+        for (let n = 2; n <= 4 && i + n <= to; n++) {
+          const key = index[i * 3 + n - 2];
+          if (seen[key] === stamp) continue;
+          seen[key] = stamp;
+          sum += weights[key];
+          pieces++;
+        }
+      }
+      const value = sum * model.scale / Math.sqrt(pieces + model.calm) + model.intercept;
+      if (value > margin) {
+        margin = value;
+        from = start;
+        count = pieces;
+      }
+      if (to === length) break;
+    }
+
+    const score = displayScore(margin, model.cuts);
+    const spans = score > 80 ? [] : evidence(text, at, index, from, Math.min(length, from + model.size));
     return { margin, score, label: classOf(score), spans, count };
   };
 }

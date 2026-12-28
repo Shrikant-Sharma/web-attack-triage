@@ -1,198 +1,267 @@
-"""Report held-out performance at frozen operating points. No raw rows in Markdown."""
+"""Measure the model as the Worker runs it, on websites, attacks and days that training never saw."""
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+import gzip
 import json
+import random
+import re
+from urllib.parse import quote
+import zipfile
 
 import numpy as np
+import yaml
 
-from get_data import DATA, ROOT
-from distinct import distinct_table
-from review import sample_indices
-from score import DENOMINATORS, METHODS
+from attacks import plant
+from get_data import DATA, LAST_DAYS, ROOT, SEEN_DAYS, read_archive
+from patterns import pattern_score
+from request_text import from_csic, from_log, scored_text
+from score import WORKERS, load_model, worst_all
+import sites
 from stats_triage import summarize
-from train import EPOCHS, SEED
+from train import load_rows
 
-DRAWS = 500
-
-
-def read(name):
-    with np.load(DATA / f"{name}.npz") as stream:
-        return dict(stream)
-
-
-def estimate(metric, rate=False):
-    point, low, high, valid = metric
-    if np.isnan(point):
-        return "—"
-    fmt = ".4%" if rate else ".6f"
-    value = format(point, fmt)
-    if not np.isnan(low):
-        value += f" [{low:{fmt}}, {high:{fmt}}]"
-    if valid < DRAWS:
-        value += f" ({valid})"
-    return value
+DRAWS, SEED = 500, 2026
+PLANTED = 1500  # requests for each kind of foreign attack
+GOTESTWAF_DIGEST = "a7050e5cfe4d39daa62ee1eb62d42e10cda588a97152b44e34b0a9bcda2b3f16"
+KINDS = {"cmdexe": "Commands", "log4shell": "Log4Shell", "shellshock": "Shellshock", "sqli": "SQL injection",
+         "traversal": "Path traversal", "xss": "Script injection", "xxe": "XML entities"}
 
 
-def population(lines, label, data, keep, cuts):
-    y, groups = data["y"][keep], data["group"][keep]
-    for method, scores, limits in zip(METHODS, data["scores"], cuts):
-        risk = scores[keep]
-        ap, r1, f1, r2, f2 = summarize(y, risk, groups, limits[:2], DRAWS, SEED)
-        cells = [label, method, f"{y.sum():,} / {(~y).sum():,}", f"{len(np.unique(groups)):,}",
-                 estimate(ap)]
-        for limit, recall, fpr in ((limits[0], r1, f1), (limits[1], r2, f2)):
-            tp = (y & (risk > limit)).sum()
-            fp = (~y & (risk > limit)).sum()
-            cells.extend([f"{tp:,} · {estimate(recall, True)}", f"{fp:,} · {estimate(fpr, True)}"])
-        lines.append("| " + " | ".join(cells) + " |")
+def as_text(value):
+    """The same steps as in scored_text, so that only the place differs."""
+    return scored_text("/?p=" + value)[4:]
 
 
-def table_header(lines):
-    lines.extend(["", "| Population | Method | Attack / normal | Groups | AP | Found · recall at 1/1,000 | False alarms · rate | Found · recall at 1/10,000 | False alarms · rate |",
-                  "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
+def openappsec():
+    """Strings of the openappsec test collection. Looked at while the training strings were chosen, never trained on."""
+    with zipfile.ZipFile(DATA / "malicious.zip") as archive:
+        for kind, name in KINDS.items():
+            requests = json.loads(archive.read(f"Malicious/{kind}.json"))
+            found = {as_text(r["url"].partition("p=")[2]) for r in requests if r["method"] == "GET"}
+            yield name, sorted(found - {""})
 
 
-def comparison(lines, test, cuts):
-    draw = sample_indices(len(test["y"]))
-    y = test["y"][draw]
-    lines.extend(["", "## Random sample for Llama", "",
-                  f"Uniform sample without replacement, seed {SEED}. The {len(y)} records "
-                  f"include {y.sum()} labeled attacks and {(~y).sum()} labeled normal requests. "
-                  "A sample this small cannot resolve either target false-alarm rate. "
-                  "AP and recall are undefined if there are no attacks.", ""])
-    cache = DATA / "llama_answers.jsonl"
-    answers = {}
-    if cache.exists():
-        for line in cache.read_text(encoding="utf-8").splitlines():
-            entry = json.loads(line)
-            if entry["status"] == "done":
-                answers[entry["record"]] = entry["risk"]
-    llama = np.array([answers.get(int(i), np.nan) for i in test["record"][draw]], dtype=float)
-    good = np.isfinite(llama)
-    if not good.any():
-        lines.append("Llama 3.3 on Workers AI is pending. No valid model answers are available. "
-                     "The two local methods below use the entire frozen sample.")
-        good = np.ones(len(draw), dtype=bool)
-    else:
-        lines.append(f"Llama 3.3 70B on Workers AI returned {good.sum()} valid answers. "
-                     f"Invalid replies total {sum(v is None for v in answers.values())}. "
-                     f"Missing replies total {len(draw) - len(answers)}. "
-                     "All three methods use the same rows with valid replies.")
-    idx = draw[good]
-    lines.extend(["", "Llama sees only a redacted request, without labels or local scores. Its decision "
-                  "rule is risk above 50 on a 0–100 scale. Local methods use their 1/1,000 validation cut.",
-                  "", "| Method | AP | Found | Recall | False alarms | False alarm rate |",
-                  "|---|---:|---:|---:|---:|---:|"])
-    methods = [(name, risk[idx], cut[0]) for name, risk, cut in zip(METHODS, test["scores"], cuts)]
-    if np.isfinite(llama).any():
-        methods.append(("Llama", llama[good], 50))
-    for name, risk, limit in methods:
-        y = test["y"][idx]
-        ap, recall, fpr = summarize(y, risk, test["group"][idx], [limit], DRAWS, SEED)
-        lines.append(f"| {name} | {estimate(ap)} | {(y & (risk > limit)).sum()} | "
-                     f"{estimate(recall, True)} | {(~y & (risk > limit)).sum()} | {estimate(fpr, True)} |")
-
-
-def main():
-    test, second = read("test"), read("csic")
-    model, calibration = read("model"), read("calibration")
-    cuts = calibration["cuts"]
-    with np.load(DATA / "rows.npz") as rows:
-        valid = rows["part"] == "validation"
-        val_y = rows["y"][valid]
-    n = len(test["y"])
-    count = test["y"].sum()
-    new = test["new"]
-    lines = ["# Web request ranking", "",
-             f"Of {n:,} test requests, {count:,} are labeled attacks ({count/n:.4%}). "
-             f"Among {new.sum():,} requests from groups absent in training, "
-             f"the number of labeled attacks is {test['y'][new].sum():,}. "
-             "All labeled test attacks fall on July 19. Unseen text groups can still repeat "
-             "attack types that appeared in training. "
-             "The corrected labels can be wrong. These traffic proportions apply only to this dataset.",
-             "", f"The {count:,} labeled attacks come from {len(set(test['group'][test['y']])):,} "
-             "groups. At the cutoff targeting 1 false alarm "
-             f"in 1,000 validation normals, the model found "
-             f"{(test['scores'][0, test['y']] > cuts[0, 0]).sum():,} of {count:,} labeled attacks "
-             f"({(test['scores'][0, test['y']] > cuts[0, 0]).mean():.2%}) and flagged "
-             f"{(test['scores'][0, ~test['y']] > cuts[0, 0]).sum():,} of {n-count:,} test normals "
-             f"({(test['scores'][0, ~test['y']] > cuts[0, 0]).mean():.4%}).",
-             "", "On CSIC, the same cutoff flagged "
-             f"{(second['scores'][0] > cuts[0, 0]).sum():,} of {len(second['y']):,} requests, including "
-             f"{(second['scores'][0, ~second['y']] > cuts[0, 0]).sum():,} of {(~second['y']).sum():,} "
-             f"normal requests. Recall on CSIC is "
-             f"{(second['scores'][0, second['y']] > cuts[0, 0]).mean():.2%}. "
-             "Both sites use the same frozen thresholds.",
-             "", "## Validation", "",
-             f"Logistic loss with averaged stochastic gradient descent, {EPOCHS} passes, seed {SEED}. "
-             "Sparse feature blocks keep the full matrix out of memory. "
-             f"Validation has {val_y.sum():,} attacks and {(~val_y).sum():,} normals. "
-             "Choose the highest validation average precision (AP), preferring stronger L2 regularization on ties. "
-             "Training excludes the validation dates.", "",
-             "| L2 strength | Validation AP | Selected |", "|---:|---:|---|"]
-    for i, (a, ap) in enumerate(zip(model["alphas"], model["validation_ap"])):
-        lines.append(f"| {a:g} | {ap:.6f} | {'yes' if i == model['best'] else ''} |")
-    lines.extend(["", "The pattern baseline counts distinct matches among 25 fixed textbook signs. "
-                  "A score equal to a cutoff stays below the alarm threshold. Ties can leave part of "
-                  "the false-alarm budget unused. With fewer than 10,000 validation normals, "
-             "the stricter threshold allows zero observed validation false alarms. "
-             "The true tail rate remains uncertain.", "",
-                  "| Method | Validation target | Raw risk must exceed | False alarms | Rate |",
-                  "|---|---:|---:|---:|---:|"])
-    for method, normal, limits in zip(METHODS, calibration["normal"], cuts):
-        for denominator, limit in zip(DENOMINATORS, limits):
-            fp = (normal > limit).sum()
-            lines.append(f"| {method} | 1/{denominator:,} | {limit:.12g} | {fp:,} | {fp/len(normal):.5%} |")
-    lines.extend(["", "For the displayed scale, the validation limits of 1/1,000 and 1/100 set the "
-                  "upper edges of the attack and likely attack classes. For the remaining boundary "
-                  "we use 1/10 as a working choice. Scores interpolate inside the bands. "
-                  "The 1/10,000 limit is an additional evaluation point only.", "",
-                  "## Held-out results", "",
-                  "AP ranks continuous model margins or pattern counts. The two recall columns "
-                  "use cutoffs frozen on validation. The adjoining columns show the actual false "
-                  "alarms at those same cutoffs. An observed zero does not guarantee a zero rate. "
-                  "Fewer than 10,000 normals cannot resolve the stricter target.", "",
-                  f"Brackets show 95% percentile intervals from {DRAWS} draws of whole groups with "
-                  f"replacement (seed {SEED}). Both methods use identical draws within each population. "
-                  "Intervals condition on the fit and thresholds. Parentheses give the number of "
-                  "defined draws when some are missing. A dash marks an undefined estimate. "
-                  "Intervals are omitted when a required class has fewer than two groups. "
-                  "Stable values across resamples can yield zero-width intervals."])
-    table_header(lines)
-    population(lines, "All test", test, np.ones(n, dtype=bool), cuts)
-    population(lines, "Absent from training", test, new, cuts)
-    for day in np.unique(test["day"]):
-        population(lines, day, test, test["day"] == day, cuts)
-    population(lines, "CSIC 2010", second, np.ones(len(second["y"]), dtype=bool), cuts)
-    lines.extend(["", "CSIC is a separate site with different labels. Its anomalous requests "
-                  "can include malformed traffic. No CSIC data was used for calibration.", "",
-                  "## Attack types", "",
-                  "Each type is compared with every normal test request. Other attacks are excluded. "
-                  "An attack can carry multiple labels. Untyped positives remain in the overall test."])
-    table_header(lines)
-    absent = []
-    for i, name in enumerate(test["kinds"]):
-        of_type = (test["mask"] & (1 << i)) != 0
-        if of_type.any():
-            population(lines, name, test, ~test["y"] | of_type, cuts)
+def gotestwaf():
+    """Wallarm's GoTestWAF (MIT): attack strings by type, and ordinary sentences that read like attacks."""
+    attacks, sentences = defaultdict(set), set()
+    # Left out: strings padded to 8 KB and more, and cases that are about another protocol.
+    pattern = r"/testcases/(?:owasp|community|false-pos)/(?!community-\d+kb)[^/]+\.yml$"
+    for name, content in read_archive("gotestwaf.zip", pattern, GOTESTWAF_DIGEST).items():
+        # Go reads \' inside double quotes, Python's reader does not.
+        case = yaml.safe_load(re.sub(rb'^ *- ".*$', lambda m: m[0].replace(b"\\'", b"'"), content, flags=re.M))
+        strings = {as_text(quote(text)) for text in case.get("payload") or [] if isinstance(text, str)} - {""}
+        if "false-pos" in name:
+            sentences |= strings
         else:
-            absent.append(name)
-    population(lines, "No subtype", test, test["mask"] == 0, cuts)
-    if absent:
-        lines.extend(["", "The following types have no test attacks. AP and recall are undefined. "
-                      "Their false-alarm counts are the same as for all test normals.", ""])
-        lines.extend(f"- {name}" for name in absent)
-    lines.extend(distinct_table(test, second, cuts))
-    comparison(lines, test, cuts)
-    normal_idx = np.flatnonzero(~test["y"])
-    worst = normal_idx[np.argsort(-test["scores"][0, normal_idx], kind="stable")[:100]]
-    lines.extend(["", "## Label review", "", "Pending the author's review. No verdicts are included.", "",
-                  f"The 100 highest-risk requests labeled normal represent {len(set(test['group'][worst]))} "
-                  f"groups. Of the 100, {(test['scores'][0, worst] > cuts[0, 0]).sum()} crossed "
-                  "the attack cutoff. A wrong label below the cutoff is not a false alarm. "
-                  "Repeated requests are included. Order is by raw margin, with ties in original record "
-                  "order. Mark each verdict as harmless or attack. The review is selective and cannot "
-                  "estimate the error rate of all labels."])
-    (ROOT / "results/model.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            attacks[case["type"]] |= strings
+    return {kind: sorted(found) for kind, found in sorted(attacks.items()) if found}, sorted(sentences)
+
+
+def ecml():
+    """ECML/PKDD 2007 challenge: generated requests of random words, one class each."""
+    content = (DATA / "xml_test.txt").read_text(encoding="latin-1")
+    found = defaultdict(list)
+    for block in re.split(r"^Start - Id: \d+\n", content, flags=re.M)[1:]:
+        kind, _, request = block.partition("\n")
+        first, _, rest = re.sub(r"\nEnd - Id: \d+\s*$", "", request).partition("\n")
+        fields, _, body = rest.partition("\n\n")
+        pairs = (line.partition(":") for line in fields.splitlines())
+        target = re.sub(r" HTTP/[\d.]+$", "", first).partition(" ")[2]
+        found[kind.removeprefix("class: ").strip()].append(
+            scored_text(target, [(k, v.strip()) for k, colon, v in pairs if colon], body.strip()))
+    return found
+
+
+def share(flags, groups=None):
+    """12 / 1,000 · 1.20% [0.80%, 1.70%], with an interval from whole groups."""
+    flags = np.asarray(flags)
+    text = f"{flags.sum():,} / {len(flags):,} · {flags.mean():.2%}"
+    if groups is not None:
+        _, low, high, _ = summarize(np.zeros(len(flags)), flags, groups, [0.5], DRAWS, SEED)[2]
+        text += f" [{low:.2%}, {high:.2%}]"
+    return text
+
+
+ATTACK, EITHER, SIGNS = "“attack”", "“attack” or “likely attack”", "One of 25 textbook signs"
+
+
+class Report:
+    def __init__(self, pool):
+        self.model, self.pool, self.lines, self.short = load_model(), pool, [], []
+        self.rng = random.Random(SEED)
+        self.sites, self.ordinary = map(list, zip(*sites.load("test")))
+
+    def add(self, *lines):
+        self.lines += [line for text in lines for line in ("", text)]
+
+    def table(self, head, rows):
+        self.add("| " + " | ".join(head) + " |")
+        self.lines += ["|---" + "|---:" * (len(head) - 1) + "|", *("| " + " | ".join(row) + " |" for row in rows)]
+
+    def score(self, texts):
+        return worst_all(texts, self.model, self.pool)[0]
+
+    def flags(self, texts):
+        """Above the first line, above the second, and the simple rule for comparison."""
+        margins = self.score(texts)
+        signs = np.array(list(self.pool.map(pattern_score, texts, chunksize=2000))) > 0
+        return [margins > self.model.cuts[0], margins > self.model.cuts[1], signs]
+
+    def row(self, name, texts, groups=None, short=None):
+        found = self.flags(texts)
+        if short:
+            self.short.append([short, *(f"{flags.mean():.2%}" if flags.mean() < 0.02 else f"{flags.mean():.0%}" for flags in found)])
+        return [name, *(share(flags, groups) for flags in found)]
+
+    def planted(self, strings, times):
+        """Each string in ordinary requests of websites that training never saw."""
+        return [plant(self.rng.choice(self.ordinary), string, self.rng) for string in strings for _ in range(times)]
+
+    def ordinary_requests(self):
+        self.add("## Ordinary requests flagged by mistake",
+                 f"Recorded by the openappsec project while people used real websites. {len(self.ordinary):,} different "
+                 f"requests of {len(set(self.sites))} websites, at most {sites.LIMIT} for each website. Brackets are 95% "
+                 f"intervals from {DRAWS} draws of whole websites. These websites were in neither training nor the choice of the "
+                 "lines, but this number was watched while the model was built.")
+        self.table(("Requests", ATTACK, EITHER, SIGNS), [self.row(
+            "Websites the model never saw", self.ordinary, self.sites,
+            f"Ordinary requests of {len(set(self.sites))} websites, flagged by mistake")])
+
+    def last_look(self):
+        attacks, sentences = gotestwaf()
+        self.add("## Looked at once, after the model was settled",
+                 "No choice was made with these numbers. After the first look only the list of probe addresses was cut "
+                 "shorter, to keep complete attack addresses out of the repository, and everything was run again.",
+                 "**GoTestWAF** (Wallarm) tests firewalls with attack strings and with ordinary sentences that read like "
+                 "attacks. Each string and each sentence is put into 20 ordinary requests of websites that training never saw. "
+                 "Brackets come from draws of whole strings. The combined row uses a second random draw of ordinary "
+                 "requests for the same strings, so its counts can differ from the sum of the rows above.")
+        rows = []
+        every = sum(attacks.values(), [])
+        for name, strings, short in [
+                *((kind, found, None) for kind, found in attacks.items()),
+                ("**All attack strings**", every, f"{len(every)} attack strings of GoTestWAF, looked at once at the end"),
+                ("**Ordinary sentences**", sentences, f"{len(sentences)} sentences of GoTestWAF that read like attacks, flagged by mistake")]:
+            texts = self.planted(strings, 20)
+            groups = np.repeat(np.arange(len(strings)), 20)
+            rows.append([name, str(len(strings)), *self.row(name, texts, groups, short)[1:]])
+        self.table(("Strings", "Number", ATTACK, EITHER, SIGNS), rows)
+        self.add("**ECML/PKDD 2007** is a contest set. Its requests, the valid ones too, are generated from random letters "
+                 "and signs, unlike anything a browser sends.")
+        self.table(("Class", ATTACK, EITHER, SIGNS), [self.row(kind, texts) for kind, texts in sorted(ecml().items())])
+        self.log(LAST_DAYS, "**A server log of 2026.** secrepo.com publishes its own access log. The 9th and the 22nd of each "
+                            "month, nothing left out and nothing labeled. The site offers security data and is probed often.")
+
+    def log(self, days, text):
+        found = read_log(days)
+        self.add(text)
+        self.table(("Requests", ATTACK, EITHER, SIGNS),
+                   [self.row("Every request", found), self.row("Different texts", sorted(set(found)))])
+
+    def seen_before(self):
+        self.add("## Looked at while the model was built",
+                 "Never trained on, but these numbers helped to choose between versions. They flatter the model a little.",
+                 "**Attack strings of the openappsec collection.** For each kind, "
+                 f"{PLANTED:,} are drawn and put into ordinary requests of websites that training never saw: into a query "
+                 "value, the path, a form field or a header.")
+        rows, margins, lengths, every = [], [], [], []
+        for kind, strings in openappsec():
+            drawn = [self.rng.choice(strings) for _ in range(PLANTED)]
+            hosts = [self.rng.choice(self.ordinary) for _ in drawn]
+            texts = [plant(host, string, self.rng) for host, string in zip(hosts, drawn)]
+            rows.append([kind, f"{len(strings):,}", *self.row(kind, texts, drawn)[1:]])
+            margins.append(self.score(texts))
+            lengths += map(len, hosts)
+            every += texts
+        margins, lengths = np.concatenate(margins), np.array(lengths)
+        self.table(("Kind", "Strings", ATTACK, EITHER, SIGNS), rows)
+        self.row("", every, None, "Attack strings of the openappsec collection, seven kinds counted the same")
+        self.add(f"Each kind counted the same: {(margins > self.model.cuts[0]).mean():.1%} are found as {ATTACK}, "
+                 f"{(margins > self.model.cuts[1]).mean():.1%} as {EITHER}. A long request does not hide the string, "
+                 "because the worst 60 characters count:")
+        self.table(("Characters in the ordinary request", "Requests", ATTACK, EITHER),
+                   [[f"{low:,} to {high - 1:,}", f"{keep.sum():,}", *(f"{(margins[keep] > cut).mean():.1%}" for cut in self.model.cuts[:2])]
+                    for low, high in ((0, 60), (60, 150), (150, 500), (500, 1500), (1500, 4001))
+                    for keep in [(lengths >= low) & (lengths < high)]])
+        self.scanned_site()
+        self.add("**CSIC 2010** is a made-up shop with generated traffic. Many of its “anomalous” requests only have a "
+                 "changed parameter name or an odd value, not an attack string.")
+        self.table(("Requests", ATTACK, EITHER, SIGNS), [
+            self.row(name, list(from_csic((DATA / f"{name}TrafficTest.txt").read_text(encoding="latin-1"))))
+            for name in ("normal", "anomalous")])
+        self.log(SEEN_DAYS, "**The same server log**, the 1st and the 15th of each month.")
+
+    def scanned_site(self):
+        texts, rows = load_rows()
+        test = rows["part"] == "test"
+        harmless = {texts[i] for i in rows["tid"][~rows["y"]]}
+        kinds = defaultdict(int)
+        for tid, y, mask in zip(rows["tid"][test], rows["y"][test], rows["mask"][test]):
+            kinds[tid, y] |= int(mask)
+        attacks = {texts[tid]: mask for (tid, y), mask in kinds.items() if y and texts[tid] not in harmless}
+        twins = sum(1 for tid, y in kinds if y) - len(attacks)
+        # Score duplicate harmless texts once, then restore their original frequencies.
+        ids, inverse = np.unique(rows["tid"][test & ~rows["y"]], return_inverse=True)
+        flags = self.flags([texts[i] for i in ids])
+        found = [["Harmless, per request", *(share(f[inverse]) for f in flags)],
+                 ["Harmless, per distinct text", *(share(f) for f in flags)],
+                 self.row("Attacks", list(attacks))]
+        for bit, kind in enumerate(rows["kinds"]):
+            some = [text for text, mask in attacks.items() if mask >> bit & 1]
+            if len(some) >= 50:
+                found.append(self.row("Attacks: " + kind[3:].strip(" -").lower(), some))
+        self.add("**The scanned site on later days.** SR-BH 2020, July 19 to 29. Harmless requests are counted both ways. Each distinct attack text counts once. A scan also fetches "
+                 "pages, pictures and style sheets, and the collection labels those as attacks too. No model can find them in "
+                 f"the text. {twins:,} more are left out here, because a request labeled harmless reads exactly the same.")
+        self.table(("Requests", ATTACK, EITHER, SIGNS), found)
+
+    def language_model(self):
+        """Llama's saved answers for 200 requests, next to the model's."""
+        texts, rows = load_rows()
+        place = {int(record): i for i, record in enumerate(rows["record"])}
+        lines = (DATA / "llama_answers.jsonl").read_text(encoding="utf-8").splitlines()
+        answers = {e["record"]: e["risk"] for e in map(json.loads, lines) if e["status"] == "done" and e["risk"] is not None}
+        chosen = [place[record] for record in answers]
+        y, risk = rows["y"][chosen], np.array(list(answers.values()))
+        attack, either, signs = self.flags([texts[i] for i in rows["tid"][chosen]])
+        self.add("## Next to a language model",
+                 f"{len(answers)} requests of the scanned site, drawn at random from its later days, {y.sum()} of them labeled "
+                 "as attacks. On December 27, 2026, Llama 3.3 70B on Workers AI saw each whole request, headers included and "
+                 "secrets masked, and gave a risk from 0 to 100. Above 50 counts as an attack.")
+        self.table(("Method", f"Found of {y.sum()}", f"Flagged by mistake of {(~y).sum()}"),
+                   [[name, str((flags & y).sum()), str((flags & ~y).sum())] for name, flags in
+                    ((f"Model, {ATTACK}", attack), ("Llama 3.3 70B", risk > 50), (SIGNS, signs))])
+        self.add("Most of the attacks that every method misses are pages, pictures and style sheets that the scanner fetched on "
+                 "its way. A sample this small cannot measure false alarms of 1 in 1,000.")
+
+
+def read_log(days):
+    found = []
+    for name in days:
+        with gzip.open(DATA / "secrepo" / name, "rt", encoding="utf-8", errors="replace") as stream:
+            found += from_log(stream)
+    return found
+
+
+def main(pool):
+    report = Report(pool)
+    report.lines = ["# Results"]
+    report.add("Every number comes from the rounded weights that run in the Worker. The three lines were set on "
+               f"{len(sites.load('validation')):,} ordinary requests of websites that are neither in training nor below. "
+               "At most 1 in 1,000 of those may be “attack”, and at most 1 in 100 “attack” or “likely attack”.")
+    report.ordinary_requests()
+    report.last_look()
+    report.seen_before()
+    if (DATA / "llama_answers.jsonl").exists():
+        report.language_model()
+    (ROOT / "results/model.md").write_text("\n".join(report.lines) + "\n", encoding="utf-8", newline="\n")
+    # The short table of the README.
+    report.lines = []
+    report.table(("Never in training", ATTACK, EITHER, SIGNS), report.short)
+    (ROOT / "results/summary.md").write_text("\n".join(report.lines[1:]) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(report.lines[1:]))
 
 
 if __name__ == "__main__":
-    main()
+    with ProcessPoolExecutor(WORKERS) as workers:
+        main(workers)

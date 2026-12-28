@@ -38,7 +38,7 @@ try {
   await page.getByRole("heading",{name:"Run 2",exact:true}).waitFor();
   await page.locator(".chat").waitFor();
   const line = page.locator("tr[data-line='1']");
-  assert.equal(await line.locator("code").textContent(),"get /search?q=<script>");
+  assert.equal(await line.locator("code").textContent(),"GET /search?q=<script>");
   assert.equal(await page.locator("main script").count(),0);
   assert.equal(await page.locator("tr[data-line='2'] .badge").innerText(),"Unreadable");
   const original = await line.locator(".number").textContent();

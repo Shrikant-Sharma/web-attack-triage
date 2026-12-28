@@ -69,6 +69,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .scale-title { gap:16px; }
 .scale-title h2 { font-size:18px; letter-spacing:-.4px; }
 .scale-title span,.muted { color:var(--muted); font-size:14px; }
+.surface + .muted { margin:12px 0 0; }
 .bands { display:grid; grid-template-columns:20fr 30fr 30fr 19fr; gap:6px; margin-top:19px; }
 .bands div { font-size:14px; color:var(--muted); }
 .bands div:before { display:block; content:""; height:6px; background:var(--accent); border-radius:4px; margin-bottom:10px; }

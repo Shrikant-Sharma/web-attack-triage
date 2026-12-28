@@ -6,28 +6,30 @@ The initial calendar split put all 28 validation attacks and 289 of 290 test att
 
 After the user-agent filter we removed 4,660 more records from November 1 because that date contains duplicates from July 17. Also excluded 2 records with no time, method or request target. See [data notes](../docs/data.md).
 
+The model takes the scanner's attack strings and the site's harmless pages from the training part only. The validation part served an earlier model and is left alone now. The later days are for testing.
+
 | Set | Attacks | Normal | Rows | Groups | Exact texts |
 |---|---:|---:|---:|---:|---:|
-| Train | 284,071 | 14,947 | 299,018 | 274,620 | 278,564 |
-| Validation | 182,601 | 8,257 | 190,858 | 183,276 | 185,775 |
-| Test | 41,588 | 371,327 | 412,915 | 59,234 | 74,087 |
-| Test on unseen groups | 39,613 | 118,637 | 158,250 | 56,174 | 63,564 |
+| Train | 284,071 | 14,947 | 299,018 | 198,841 | 207,786 |
+| Validation | 182,601 | 8,257 | 190,858 | 112,321 | 123,536 |
+| Test | 41,588 | 371,327 | 412,915 | 30,421 | 36,345 |
+| Test on unseen groups | 31,040 | 10,328 | 41,368 | 28,857 | 34,364 |
 
 | Day | Use | Rows | Labeled attacks | Attack share | Exact texts | Groups | First seen | Absent from training |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| 2020-07-17 | train | 127,733 | 120,181 | 94.0877% | 109,215 | 106,152 | 106,152 | 0 |
-| 2020-07-18 | train / validation | 362,143 | 346,491 | 95.6780% | 355,073 | 351,735 | 351,680 | 183,212 |
-| 2020-07-19 | test | 55,458 | 41,588 | 74.9901% | 50,670 | 47,385 | 44,737 | 45,821 |
-| 2020-07-20 | test | 8,103 | 0 | 0.0000% | 6,130 | 3,755 | 2,680 | 2,770 |
-| 2020-07-21 | test | 10,542 | 0 | 0.0000% | 7,546 | 4,536 | 2,279 | 3,449 |
-| 2020-07-22 | test | 10,354 | 0 | 0.0000% | 7,396 | 4,499 | 1,634 | 3,410 |
-| 2020-07-23 | test | 10,443 | 0 | 0.0000% | 7,464 | 4,483 | 1,170 | 3,380 |
-| 2020-07-24 | test | 11,232 | 0 | 0.0000% | 7,887 | 4,715 | 971 | 3,595 |
-| 2020-07-25 | test | 11,258 | 0 | 0.0000% | 7,922 | 4,692 | 867 | 3,569 |
-| 2020-07-26 | test | 11,209 | 0 | 0.0000% | 7,990 | 4,783 | 704 | 3,666 |
-| 2020-07-27 | test | 2,809 | 0 | 0.0000% | 1,690 | 1,069 | 48 | 610 |
-| 2020-07-28 | test | 1,929 | 0 | 0.0000% | 865 | 404 | 0 | 190 |
-| 2020-07-29 | test | 279,578 | 0 | 0.0000% | 999 | 451 | 0 | 213 |
+| 2020-07-17 | train | 127,733 | 120,181 | 94.0877% | 83,894 | 80,135 | 80,135 | 0 |
+| 2020-07-18 | train / validation | 362,143 | 346,491 | 95.6780% | 247,893 | 231,496 | 230,525 | 111,819 |
+| 2020-07-19 | test | 55,458 | 41,588 | 74.9901% | 36,330 | 30,406 | 26,283 | 28,846 |
+| 2020-07-20 | test | 8,103 | 0 | 0.0000% | 91 | 90 | 5 | 8 |
+| 2020-07-21 | test | 10,542 | 0 | 0.0000% | 71 | 71 | 2 | 4 |
+| 2020-07-22 | test | 10,354 | 0 | 0.0000% | 95 | 94 | 3 | 8 |
+| 2020-07-23 | test | 10,443 | 0 | 0.0000% | 63 | 63 | 0 | 2 |
+| 2020-07-24 | test | 11,232 | 0 | 0.0000% | 61 | 61 | 0 | 3 |
+| 2020-07-25 | test | 11,258 | 0 | 0.0000% | 72 | 72 | 1 | 4 |
+| 2020-07-26 | test | 11,209 | 0 | 0.0000% | 66 | 66 | 0 | 2 |
+| 2020-07-27 | test | 2,809 | 0 | 0.0000% | 52 | 52 | 0 | 0 |
+| 2020-07-28 | test | 1,929 | 0 | 0.0000% | 1 | 1 | 0 | 0 |
+| 2020-07-29 | test | 279,578 | 0 | 0.0000% | 1 | 1 | 0 | 0 |
 
 First seen counts groups absent on all earlier calendar dates. A test group is new if it never appeared in training, even if it appeared during validation.
 

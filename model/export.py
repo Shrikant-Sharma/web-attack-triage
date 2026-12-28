@@ -1,73 +1,74 @@
-"""Export a symmetric int8 model and scikit-learn references for Node."""
+"""Round the weights to whole numbers, set the three lines, and write what the Worker needs."""
+from concurrent.futures import ProcessPoolExecutor
 import json
+import random
 
 import numpy as np
 
-from get_data import DATA, ROOT
-from score import score99
-from train import SEED, VECTOR, load_inputs
+from get_data import DATA
+from request_text import scored_text
+from score import APP, CALM, SIZE, STEP, WORKERS, Model, features, score99, worst, worst_all
+import sites
+from stats_triage import cutoff
 
-APP = ROOT / "app"
-SRC = APP / "src"
+LIMITS = (1000, 100, 10)  # one ordinary request in this many may cross the line
 
 
 def save(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False) + "\n",
-                    encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
 
 
-def synthetic(i):
-    # This public suite uses constructed fragments, never rows from either site.
-    fragments = ["a", "/a", "a\tb", "A  B", "é", "Σ", "🙂", "İ", "\n\t ", "a0/", "\u0085", "ß"]
-    return fragments[i % len(fragments)] * (i % 7 + 1) + str(i) + "/" + str(i * 7919)
+def constructed(i):
+    # Made-up texts for the public test, never rows of a collection.
+    pieces = ("a", "/a", "a b", "é", "ς", "🙂", "i̇", "a0/", "ß", "<b>", "../", "' or 1=1")
+    return pieces[i % len(pieces)] * (i % 40 + 1) + str(i) + "/" + str(i * 7919)
 
 
-def main():
-    rows, texts = load_inputs()
+def raw_requests(count=1000):
+    """Made-up requests with what can go wrong in an address, a header or a body, and the text they become."""
+    bits = ("/", "a", "%2520b", "?q=%3Cscript%3E", "%c3%a9", "%ff%c0%af", "%zz", "+", "%0d%0aset-cookie:x=1", "İ", "ΑΣ", "🙂",
+            "%F0%9F%99%82", "\u00a0 ", "%00", "${jndi:ldap://a}", "..%5c..%2f", "%", "%2", "&x=1", "'", "\t", "%E2%80%A8", "{ |")
+    names = ("user-agent", "referer", "origin", "cookie", "accept", "host", "authorization", "if-match", "sec-ch-ua", "x-id")
+    rng = random.Random(3)
+    text = lambda most: "".join(rng.choices(bits, k=rng.randrange(most)))
+    for _ in range(count):
+        target = rng.choice(("/", "https://a.example/", "http://b.example?")) + text(6)
+        headers = [(rng.choice(names), rng.choice(("", "https://c.example/", "a=1; b=")) + text(4)) for _ in range(rng.randrange(4))]
+        body = rng.choice(("", text(6)))
+        yield [target, headers, body, scored_text(target, headers, body)]
+
+
+def references(texts, model):
+    """What the TypeScript has to reproduce: margin, score, and the pieces counted in the worst window."""
+    margins, shown = worst(texts, model)
+    counts = np.diff(features(shown)[0].indptr)
+    return [[float(m), score99(m, model.cuts), int(n)] for m, n in zip(margins, counts)]
+
+
+def main(pool):
     with np.load(DATA / "model.npz") as source:
-        weights = source["weights"]
-        intercept = float(source["intercept"])
-        valid_records = source["validation_records"]
-    with np.load(DATA / "calibration.npz") as source:
-        cuts = source["cuts"][0].tolist()
-    valid = rows["part"] == "validation"
-    if not np.array_equal(rows["record"][valid], valid_records):
-        raise ValueError("Re-run training with this split")
-    scale = float(np.max(np.abs(weights))) / 127
-    if not scale > 0 or weights.shape != (2**18,):
-        raise ValueError("Unexpected fitted model")
-    quantized = np.rint(weights / scale).clip(-127, 127).astype(np.int8)
-    quantized.tofile(SRC / "weights.bin")
-    save(SRC / "model.json", dict(scale=scale, intercept=intercept, cuts=cuts))
-    # Full precision is only for a second, independent parity check.
-    weights.astype("<f8").tofile(DATA / "full.f64")
-
-    def reference(lines, full=False):
-        X = VECTOR.transform(lines)
-        margins = X @ quantized.astype(float) * scale + intercept
-        floats = X @ weights + intercept if full else None
-        expected = []
-        for i, margin in enumerate(margins):
-            entry = [float(margin), score99(margin, cuts), int(X.indptr[i+1] - X.indptr[i])]
-            if full:
-                entry.extend([float(floats[i]), score99(floats[i], cuts)])
-            expected.append(entry)
-        return expected
-
-    save(APP / "tests" / "reference.json", reference([synthetic(i) for i in range(1000)]))
-    test = np.flatnonzero(rows["part"] == "test")
-    selected = np.random.default_rng(SEED).choice(test, 10_000, replace=False)
-    sample = [texts[i] for i in rows["tid"][selected]]
+        exact = Model(source["weights"], float(source["intercept"]))
+    scale = float(np.abs(exact.weights).max()) / 127
+    rounded = np.rint(exact.weights / scale).astype(np.int8)
+    model = Model(rounded.astype(float), exact.intercept, scale)
+    texts = [text for _, text in sites.load("validation")]
+    margins, _ = worst_all(texts, model, pool)
+    cuts = [cutoff(margins, limit) for limit in LIMITS]
+    model = model._replace(cuts=cuts)
+    rounded.tofile(APP / "weights.bin")
+    save(APP / "model.json", dict(size=SIZE, step=STEP, calm=CALM, scale=scale, intercept=exact.intercept, cuts=cuts))
+    before, _ = worst_all(texts, exact, pool)
+    moved = sum(score99(a, cuts) != score99(b, cuts) for a, b in zip(before, margins))
+    print(f"{rounded.nbytes:,} bytes, {np.count_nonzero(rounded):,} weights in use, lines {np.round(cuts, 3)}")
+    print(f"Rounding moved {moved:,} of {len(texts):,} scores, the largest margin change is {np.abs(before - margins).max():.3f}")
+    save(APP.parent / "tests/reference.json", references([constructed(i) for i in range(1000)], model))
+    save(APP.parent / "tests/reading.json", list(raw_requests()))
+    held_out = [text for _, text in sites.load("test")]
+    sample = [held_out[i] for i in np.random.default_rng(2026).choice(len(held_out), 10_000, replace=False)]
     save(DATA / "speed.json", sample)
-    save(DATA / "parity.json", reference(sample[:1000], full=True))
-
-    # Check the original limits after rounding, without tuning on test data.
-    ids = rows["tid"][valid & ~rows["y"]]
-    normal = np.array([row[0] for row in reference([texts[i] for i in ids])])
-    save(DATA / "rounding.json", dict(total=len(normal),
-         flags=[int((normal > c).sum()) for c in cuts]))
-    print("Bytes", quantized.nbytes, "validation flags", [int((normal > c).sum()) for c in cuts])
+    save(DATA / "parity.json", references(sample[:1000], model))
 
 
 if __name__ == "__main__":
-    main()
+    with ProcessPoolExecutor(WORKERS) as workers:
+        main(workers)

@@ -1,48 +1,44 @@
-# Reproducing the local evaluation
+# Making the results again
 
-From the repository root, use Python 3.12 or newer and a virtual environment. The recorded run used Python 3.13. Run the following in order.
+Python 3.12 or newer and Node 22.19 or newer. The first run downloads about 1.7 GB into `data/` and needs about 4 GB of memory.
 
 ```sh
 python -m pip install -r model/requirements.txt
-python model/get_data.py
-python model/split.py
-python model/train.py
-python model/score.py
-python model/report.py
-python model/review.py
-python -m unittest discover -s model
+cd app && npm ci && cd ..
+python run_all.py
 ```
 
-The first command after installation checks the input files against fixed checksums and counts. Training needs several GB of temporary disk space in `data/`. The sparse blocks are removed after training. Each occurrence contributes its own training weight, even if its text is repeated. The full-precision model and all request-level files stay outside Git. The Worker contains the signed 8-bit weights, scale, intercept and frozen cutoffs.
+It runs these steps in order. Each can also be started alone.
 
-The [date split](../results/split.md) and [evaluation](../results/model.md) use the [request fields and grouping rules](data.md). The estimates describe the supplied labels. They do not measure live traffic.
+| Step | What it does |
+|---|---|
+| `model/get_data.py` | downloads the collections and checks them |
+| `model/split.py` | reads SR-BH 2020 and splits it by time, [results/split.md](../results/split.md) |
+| `model/sites.py` | reads the recordings and gives each website to one part |
+| `model/train.py` | makes the examples and fits the weights |
+| `model/export.py` | rounds the weights to one byte each, sets the three lines, writes the Worker's files and the numbers that the TypeScript tests compare |
+| `model/report.py` | [results/model.md](../results/model.md) and the short table of the README |
+| `model/review.py` | writes `results/to_judge.csv`, and after it is filled in, [results/review.md](../results/review.md) |
+| tests, `npm run benchmark` | [results/parity.md](../results/parity.md) and [results/speed.md](../results/speed.md) |
 
-## Llama benchmark
+The same computer gives the same files each time. Another computer can differ in the last digits of the weights, and so in a few scores.
 
-`model/review.py` freezes the random sample. It masks cookie and authorization headers, common sensitive fields, long opaque strings, email addresses and IPv4 addresses in text for display or remote evaluation. Masking can miss sensitive data. Keep all request files local except the approved benchmark inputs. Only the request string goes to the model. The local benchmark uses original features.
+## The model
 
-In `app/`, install the locked dependencies with `npm ci`. Run `node llama.mjs` to check the number of requests remaining offline. The user handles sign-in with `npx wrangler login`. [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) uses a daily free allocation. Confirm the Workers Free plan and available allowance before running `node llama.mjs --workers-free` from `app/`. No deployment is required. It uses the [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) through the active [Wrangler login](https://developers.cloudflare.com/workers/wrangler/commands/general/#auth-token). It requires one available account and keeps the login details in memory.
+Character pieces of 2 to 4 signs, hashed into 524,288 places (`HashingVectorizer`), and a logistic regression fitted by averaged stochastic gradient descent, 6 passes (`SGDClassifier`). A window's margin is the sum of the weights of its different pieces, divided by the square root of their number plus 20, plus the intercept. The window with the highest margin speaks for the request.
 
-Each record is reserved locally before inference. A failed or interrupted attempt stays reserved to avoid asking twice. The local answer file records only numeric answers and marks invalid output as null. Run `python model/report.py` from the root to include the paired comparison.
+The settings were chosen on attack strings held back from training, once at random and once by leaving out a whole source. Size and step of the window, the lengths of the pieces and the number of places were compared there, not on the test websites.
 
-## Review
+## The three lines
 
-Open `results/label_check.csv` locally as UTF-8 CSV. Treat the request column as untrusted plain text. Enter `harmless` or `attack` in each blank `verdict` cell. Keep the record IDs intact. Repeated lines are intentional. The script leaves an existing review in place and stops if the selected records change.
+All 48,460 ordinary requests of the 610 websites for this step are scored with the rounded weights. "Attack" starts above the margin that at most 1 in 1,000 of them exceeds, "likely attack" above 1 in 100, "likely clean" above 1 in 10. Inside each class the score follows the margin.
 
-## Worker scoring
+## The check by hand
 
-Use Node with native TypeScript support. The timing report records the version used. From the repository root, run `python model/export.py` after `model/score.py`. The exporter rounds each weight to the nearest signed integer using one symmetric scale, the largest absolute weight divided by 127. It preserves the intercept and thresholds. The additional full-precision comparison file is local to the test environment.
+`results/to_judge.csv` holds 100 different requests from a real log of 2026: 40 that the model calls "attack", 30 "likely attack" and 30 from the rest, in random order and without the model's answer. Write `attack` or `harmless` into the last column, save it as CSV, and run `python model/review.py`. The script waits while every verdict is blank. It checks for missing numbers, duplicates and unfilled verdicts before scoring a submitted sheet.
 
-In `app/`, run the following in PowerShell.
+An attack is a request that only makes sense for someone looking for a way in: it asks for a secret file or for a program that this site does not run, or it carries code. secrepo.com serves files for download. It runs no PHP: none of the requests for a `.php` address in these logs was answered with a page. A request that a visitor, a search engine or an old link could send is harmless.
 
-```powershell
-npm ci
-npm run check
-$env:WRITE_PARITY = "1"
-npm test
-npm run benchmark
-```
+## The comparison with a language model
 
-The tests compare Python and TypeScript using the same weights at each precision. [The comparison](../results/parity.md) reports rounding effects separately. Without private inputs, `npm test` still checks the scoring rules and the saved Python expectations for 1,000 constructed strings. It explicitly skips the held-out comparison until the exporter supplies the local inputs. The [timing report](../results/speed.md) uses only Node.
-
-The Worker loads the [binary as an ArrayBuffer](https://developers.cloudflare.com/workers/vite-plugin/reference/non-javascript-modules/). Its synchronous `ChatAgent.scoreRequest(text)` accepts the canonical request text described in [data notes](data.md). It returns the raw margin, score, class label, distinct feature count and strongest non-overlapping positive spans. Slice the supplied string at the returned start and end offsets to reproduce the evidence. No request is sent to a language model by this function.
+`data/llama_answers.jsonl` holds the answers that Llama 3.3 70B gave on December 27, 2026, to 200 requests of the scanned site, with secrets masked and no label or score shown. `app/llama.mjs` asked for them once, with the request text of the first model. Without that file the report leaves the section out.

@@ -1,85 +1,82 @@
-"""Fit logistic loss with the same permutation for each L2 penalty."""
+"""Learn which short pieces an attack string brings into an ordinary request."""
 from concurrent.futures import ProcessPoolExecutor
 import json
-from pathlib import Path
-import tempfile
+import random
 
 import numpy as np
-from scipy.sparse import load_npz, save_npz
-from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.linear_model import SGDClassifier
-from sklearn.metrics import average_precision_score
 
+import attacks
 from get_data import DATA
+from score import SIZE, WORKERS, Model, features, windows, worst_all
+import sites
 
-SEED = 2026
-ALPHAS = (1e-4, 1e-5, 1e-6, 1e-7)
-EPOCHS = 5
-BLOCK = 8192
-VECTOR = HashingVectorizer(analyzer="char", ngram_range=(3, 5), n_features=2**18,
-                           alternate_sign=False, norm="l2", binary=True, lowercase=True)
+SEED = 11
+ROUNDS = 2       # how often the harmless windows that look worst are added
+HARD = 0.05      # the share of the training requests that is added each time
+PASSES, STRENGTH = 6, 3e-7
+OFFICE = ("admin", "admin", "administrator", "backend", "dashboard", "manage", "wp-admin", "internal")
 
 
-def load_inputs():
+def load_rows():
     with np.load(DATA / "rows.npz") as source:
         rows = dict(source)
     with (DATA / "texts.jsonl").open(encoding="utf-8") as stream:
-        texts = [json.loads(line) for line in stream]
-    return rows, texts
+        return [json.loads(line) for line in stream], rows
 
 
-def save_block(path, texts):
-    save_npz(path, VECTOR.transform(texts), compressed=False)
+def around(text, string, rng):
+    """One window that shows the string, or at least 30 characters of a long one."""
+    if len(text) <= SIZE:
+        return text
+    start, need = max(text.find(string), 0), min(len(string), SIZE // 2)
+    low = min(max(0, start + need - SIZE), len(text) - SIZE)
+    high = max(low, min(len(text) - SIZE, start + len(string) - need))
+    at = rng.randint(low, high)
+    return text[at:at + SIZE]
 
 
-def fit(rows, texts):
-    rng = np.random.default_rng(SEED)
-    train = rng.permutation(np.flatnonzero(rows["part"] == "train"))
-    valid = np.flatnonzero(rows["part"] == "validation")
-    models = [SGDClassifier(loss="log_loss", alpha=a, random_state=SEED, average=True)
-              for a in ALPHAS]
-    # The full sparse matrix and working copies exceed available RAM. Hash
-    # shuffled blocks once, then reuse them across penalties and passes.
-    with tempfile.TemporaryDirectory(dir=DATA) as directory:
-        blocks = []
-        with ProcessPoolExecutor(max_workers=4) as pool:
-            jobs = []
-            for start in range(0, len(train), BLOCK):
-                idx = train[start:start + BLOCK]
-                path = Path(directory) / f"{start}.npz"
-                blocks.append((path, rows["y"][idx]))
-                jobs.append(pool.submit(save_block, path, [texts[i] for i in rows["tid"][idx]]))
-            validation_blocks = []
-            for start in range(0, len(valid), BLOCK):
-                idx = valid[start:start + BLOCK]
-                path = Path(directory) / f"val_{start}.npz"
-                validation_blocks.append(path)
-                jobs.append(pool.submit(save_block, path, [texts[i] for i in rows["tid"][idx]]))
-            for i, job in enumerate(jobs, 1):
-                job.result()
-                if i % 10 == 0 or i == len(jobs):
-                    print(f"Hashed {i} of {len(jobs)} training and validation blocks", flush=True)
-        for epoch in range(EPOCHS):
-            for i in rng.permutation(len(blocks)):
-                path, y = blocks[i]
-                X = load_npz(path)
-                for model in models:
-                    model.partial_fit(X, y.astype(np.int8), classes=[0, 1])
-            print(f"Pass {epoch+1} of {EPOCHS}", flush=True)
-        predictions = []
-        for path in validation_blocks:
-            X = load_npz(path)
-            predictions.append([model.decision_function(X) for model in models])
-        margins = np.concatenate(predictions, axis=1)
-    ap = [average_precision_score(rows["y"][valid], values) for values in margins]
-    # Ties go to the stronger penalty. Keep validation out of the fitted weights.
-    best = int(np.argmax(ap))
-    chosen = models[best]
-    np.savez(DATA / "model.npz", weights=chosen.coef_[0], intercept=chosen.intercept_[0],
-             alphas=ALPHAS, validation_ap=ap, best=best, validation=margins[best],
-             validation_records=rows["record"][valid])
-    print("Validation AP", dict(zip(ALPHAS, map(float, ap))), "selected", ALPHAS[best])
+def fit(harmless, planted, hard):
+    parts = harmless + hard + planted
+    X, size = features(parts)
+    X.data = np.repeat(1 / size, np.diff(X.indptr)).astype(np.float32)
+    y = np.repeat([0, 1], [len(harmless) + len(hard), len(planted)])
+    # Both sides weigh the same. A hard window counts as much as a planted one.
+    weight = np.repeat([len(planted) / len(harmless), 1.0], [len(harmless), len(hard) + len(planted)])
+    model = SGDClassifier(loss="log_loss", alpha=STRENGTH, max_iter=PASSES, tol=None, average=True, random_state=1)
+    model.fit(X, y, sample_weight=weight)
+    return Model(model.coef_[0], float(model.intercept_[0]))
+
+
+def examples(rng):
+    """Every ordinary request once as it is and once with an attack string in it."""
+    texts, rows = load_rows()
+    strings, pages = attacks.collect(texts, rows)
+    print({kind: sum(map(len, groups)) for kind, groups in strings.items()})
+    base = [text for _, text in sites.load("train")] + 2 * pages + 4 * sites.log_lines()
+    # The recordings are of visitors, so the pages of a back office would only be known from scans.
+    base += [f"/{rng.choice(OFFICE)}{text}" for text in rng.sample(base, len(base) // 40)]
+    harmless, planted = [], []
+    for text in base:
+        cut = windows(text)
+        harmless += rng.sample(cut, 3) if len(cut) > 3 else cut
+        planted.append(around(*attacks.attack(text, strings, rng), rng))
+    return base, harmless, planted
+
+
+def main(pool):
+    base, harmless, planted = examples(random.Random(SEED))
+    print(f"{len(base):,} ordinary requests, {len(harmless):,} harmless windows", flush=True)
+    every, hard = list(dict.fromkeys(base)), []
+    for turn in range(ROUNDS + 1):
+        model = fit(harmless, planted, hard)
+        print("Fitted with", f"{len(hard):,}", "hard windows", flush=True)
+        if turn < ROUNDS:
+            margins, shown = worst_all(every, model, pool)
+            hard += [shown[i] for i in np.argsort(-margins, kind="stable")[:int(HARD * len(every))]]
+    np.savez(DATA / "model.npz", weights=model.weights, intercept=model.intercept)
 
 
 if __name__ == "__main__":
-    fit(*load_inputs())
+    with ProcessPoolExecutor(WORKERS) as workers:
+        main(workers)

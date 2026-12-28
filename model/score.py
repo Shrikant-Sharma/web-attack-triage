@@ -1,93 +1,79 @@
-"""Apply the fitted model and the frozen pattern baseline to the same requests."""
-from concurrent.futures import ProcessPoolExecutor
+"""Score a request text: cut it into windows, look up a weight for each short piece, keep the worst window."""
+import json
+from typing import NamedTuple
 
 import numpy as np
+from sklearn.feature_extraction.text import HashingVectorizer
 
-from get_data import DATA, FILES, SR
-from patterns import pattern_score
-from request_text import csic_requests, group_key
-from stats_triage import cutoff
-from train import BLOCK, VECTOR, load_inputs
+from get_data import ROOT
 
-METHODS = ("Logistic", "Patterns")
-DENOMINATORS = (1000, 10000, 100, 10)
-
-
-def score_block(texts, weights, intercept):
-    linear = VECTOR.transform(texts) @ weights + intercept
-    return np.array([linear, [pattern_score(text) for text in texts]])
+SIZE, STEP = 60, 30  # characters in a window, and how far on the next one starts
+CALM = 20            # added to the count of pieces, so that a very short text is not judged on three of them
+VECTOR = HashingVectorizer(analyzer="char", ngram_range=(2, 4), n_features=2**19, alternate_sign=False,
+                           norm=None, binary=True, lowercase=False)
+APP = ROOT / "app/src"
+BLOCK = 2048
+WORKERS = 4
 
 
-def risks(texts, model, pool):
-    jobs = [pool.submit(score_block, texts[i:i + BLOCK], model["weights"], model["intercept"])
-            for i in range(0, len(texts), BLOCK)]
-    return np.concatenate([job.result() for job in jobs], axis=1)
+class Model(NamedTuple):
+    weights: np.ndarray
+    intercept: float
+    scale: float = 1.0  # the rounded weights are whole numbers times this
+    cuts: tuple = ()    # above the first: attack. Above the second: likely attack. Above the third: likely clean.
 
 
-def scores_for(rows, texts, keep, model, pool):
-    # Identical requests need one prediction, but contribute once per occurrence.
-    ids, expand = np.unique(rows["tid"][keep], return_inverse=True)
-    return risks([texts[i] for i in ids], model, pool)[:, expand]
+def windows(text):
+    if len(text) <= SIZE:
+        return [text]
+    return [text[i:i + SIZE] for i in (*range(0, len(text) - SIZE, STEP), len(text) - SIZE)]
 
 
-def score99(risk, cuts):
-    """Interpolate inside each class without changing strict validation cutoffs."""
-    attack, _, likely, watch = cuts
-    if risk > attack:
-        return 1 + min(19, int(20 * np.exp(attack - risk)))
-    if risk > likely:
-        return 21 + min(29, int(30 * (attack - risk) / (attack - likely)))
-    if risk > watch:
-        return 51 + min(29, int(30 * (likely - risk) / (likely - watch)))
-    return 99 - int(18 * np.exp(risk - watch))
+def features(parts):
+    """One row for each window, a 1 for each piece it holds, and what the sum is divided by."""
+    X = VECTOR.transform(parts)
+    return X, np.sqrt(np.diff(X.indptr) + CALM)
 
 
-def second_site(model, pool):
-    texts, labels = [], []
-    for name, (_, count, _) in FILES.items():
-        if name == SR:
-            continue
-        batch = list(csic_requests(name))
-        if len(batch) != count:
-            raise ValueError("Incomplete CSIC file")
-        texts.extend(batch)
-        labels.extend([name.startswith("anomalous")] * count)
-    ids = {}
-    groups = [ids.setdefault(group_key(text), len(ids)) for text in texts]
-    exact = {}
-    tid = [exact.setdefault(text, len(exact)) for text in texts]
-    return dict(y=np.array(labels), group=np.array(groups), tid=np.array(tid),
-                scores=risks(texts, model, pool))
+def worst(texts, model):
+    """For each text, the highest margin of its windows and that window."""
+    cut = [windows(text) for text in texts]
+    X, size = features([part for parts in cut for part in parts])
+    # The same steps in the same order as in score.ts, so that both land on the same side of a line.
+    values = X @ model.weights * model.scale / size + model.intercept
+    ends = np.cumsum([len(parts) for parts in cut])
+    margins, shown = [], []
+    for parts, own in zip(cut, np.split(values, ends[:-1])):
+        top = int(np.argmax(own))
+        margins.append(own[top])
+        shown.append(parts[top])
+    return np.array(margins), shown
 
 
-def main(pool):
-    rows, texts = load_inputs()
-    with np.load(DATA / "model.npz") as source:
-        model = dict(source)
-    valid = rows["part"] == "validation"
-    if not np.array_equal(model["validation_records"], rows["record"][valid]):
-        raise ValueError("Validation split changed. Run train.py first.")
-    # Only validation normals are needed to calibrate the pattern baseline.
-    benign = ~rows["y"][valid]
-    ids = rows["tid"][valid][benign]
-    normal = np.array([model["validation"][benign],
-                       [pattern_score(texts[i]) for i in ids]])
-    cuts = np.array([[cutoff(values, d) for d in DENOMINATORS] for values in normal])
-    for values, limits in zip(normal, cuts):
-        for limit, d in zip(limits, DENOMINATORS):
-            if (values > limit).sum() > len(values) // d:
-                raise ValueError("Validation budget exceeded")
-    np.savez(DATA / "calibration.npz", cuts=cuts, normal=normal)
-    print("Saved calibration from validation normals", flush=True)
-    test = rows["part"] == "test"
-    np.savez(DATA / "test.npz", scores=scores_for(rows, texts, test, model, pool),
-             **{key: rows[key][test] for key in ("record", "tid", "day", "y", "mask", "group", "new")},
-             kinds=rows["kinds"])
-    print("Scored test rows", flush=True)
-    np.savez(DATA / "csic.npz", **second_site(model, pool))
-    print("Scored CSIC test rows", flush=True)
+def worst_all(texts, model, pool):
+    jobs = [pool.submit(worst, texts[i:i + BLOCK], model) for i in range(0, len(texts), BLOCK)]
+    margins, shown = zip(*(job.result() for job in jobs))
+    return np.concatenate(margins), [part for parts in shown for part in parts]
 
 
-if __name__ == "__main__":
-    with ProcessPoolExecutor(max_workers=4) as workers:
-        main(workers)
+def load_model():
+    """The rounded weights that the Worker uses. Every reported number comes from these."""
+    settings = json.loads((APP / "model.json").read_text(encoding="utf-8"))
+    weights = np.fromfile(APP / "weights.bin", dtype=np.int8).astype(float)
+    return Model(weights, settings["intercept"], settings["scale"], tuple(settings["cuts"]))
+
+
+def score99(margin, cuts):
+    """1 to 20 attack, 21 to 50 likely attack, 51 to 80 likely clean, 81 to 99 clean."""
+    attack, likely, watch = cuts
+    if margin > attack:
+        return 1 + min(19, int(20 * np.exp(attack - margin)))
+    if margin > likely:
+        return 21 + min(29, int(30 * (attack - margin) / (attack - likely)))
+    if margin > watch:
+        return 51 + min(29, int(30 * (likely - margin) / (likely - watch)))
+    return 99 - int(18 * np.exp(margin - watch))
+
+
+def label(score):
+    return "attack" if score <= 20 else "likely attack" if score <= 50 else "likely clean" if score <= 80 else "clean"

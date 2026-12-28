@@ -1,6 +1,41 @@
-# Request data
+# Data
 
-## SR-BH 2020
+Nothing downloaded is in this repository. `python model/get_data.py` fetches every file and checks it against a fixed checksum.
+
+| Source | What it holds | Used for | License |
+|---|---|---|---|
+| [openappsec WAF comparison](https://github.com/openappsec/waf-comparison-project), `legitimate.zip` | 1,040,242 requests, recorded while people used real websites | ordinary requests: training, the three lines, the test | Apache 2.0 |
+| [SR-BH 2020, corrected edition](https://huggingface.co/datasets/mattebit/SR-BH2020-fix) | requests to an open WordPress server in July 2020, most of them from a scanner | attack strings of the first day and a half (training), the later days (test) | CC0 1.0 |
+| [HttpParamsDataset](https://github.com/Morzeux/HttpParamsDataset) | attack values made with sqlmap, XSSYA, Vega and FuzzDB | attack strings: training | MIT |
+| [OWASP Core Rule Set](https://github.com/coreruleset/coreruleset) | the attack tests of its own rules, two lists of sensitive files | attack strings: training | Apache 2.0 |
+| [SecLists](https://github.com/danielmiessler/SecLists), `quickhits.txt` | addresses that scanners ask for | attack strings: training | MIT |
+| [`model/probes.txt`](../model/probes.txt) | 68 addresses of known holes, written down for this project with Claude, from public advisories | attack strings: training | as this repository |
+| [Elastic examples](https://github.com/elastic/examples), `apache_logs` | 10,000 lines of a small site's log | ordinary requests: training, 1,461 texts after probes are left out | Apache 2.0 |
+| openappsec WAF comparison, `malicious.zip` | attack strings of mgm's [WAF Payload Collection](https://github.com/mgm-sp/WAF-Payload-Collection) | a test that helped to choose between versions, never training | mixed, mostly MIT |
+| [CSIC 2010](https://github.com/msudol/Web-Application-Attack-Datasets) | a made-up shop with generated traffic | the same | unclear, totals only |
+| [secrepo.com](https://www.secrepo.com/self.logs/) by Mike Sconzo | the site's own access log, four days of each month of 2026 | two of the days as above, the other two for the last look and the check by hand | CC BY 4.0 |
+| [GoTestWAF](https://github.com/wallarm/gotestwaf) by Wallarm | attack strings, and ordinary sentences that read like attacks | the last look | MIT |
+| [ECML/PKDD 2007](https://github.com/msudol/Web-Application-Attack-Datasets) | a contest set of generated requests | the last look | unclear, totals only |
+
+## From a request to a text
+
+The score reads only what a stranger can write into a request, in one line:
+
+1. path and query, without the site's name
+2. the body
+3. header values that hold an odd sign, such as `<`, `'`, a backslash, `${`, `../` or a line break. A cookie header is looked at piece by piece. Host, authorization and a few technical headers are never read.
+
+Percent signs are decoded twice, `+` becomes a space, runs of white space become one space, a line break inside an address or a header becomes `␤`, and everything is lower case and at most 4,000 characters long. The method, the ordinary browser name, the time, the addresses and the answer are not in it. [`model/request_text.py`](../model/request_text.py) and [`app/src/read.ts`](../app/src/read.ts) hold the same rules, and a test compares them on 1,000 made-up requests.
+
+## The training examples
+
+- **Ordinary requests.** At most 300 different ones for each website. A website is in one part only: 140,830 requests of 1,833 websites for training, 48,460 of 610 for the three lines, 48,401 of 620 for the test. Digits are ignored when two requests are compared. Training adds the harmless pages of the scanned site (twice), the lines of the small log (four times), and 1 in 40 requests again under a back-office folder such as `/admin`, because the recordings are of visitors only.
+- **Attacks.** Each of these requests stands in training a second time with one attack string in it: in a query value, the path, a form field or a header. The string's source is drawn first, by fixed shares (`SHARES` in [`model/attacks.py`](../model/attacks.py)), then the rule, then the string, so that a long list does not drown a short one. Three in ten strings are spelled another way, for example with `%u2216` for a slash or `${ifs}` for a space.
+- **The scanner's strings.** The scanner put the same strings into every page. The longest start and the longest end that a harmless request also has are cut away. What is left counts when it stood in at least five places. 182 strings remain.
+- **Windows.** A request is read in windows of 60 characters. Training sees up to three windows of each ordinary request and the window with the planted string.
+- **Hard cases.** After the first fit, the ordinary requests of the training websites are scored, and the worst 5% are added as further harmless examples. This is done twice.
+
+## SR-BH 2020 in detail
 
 We use only [the corrected CSV](https://huggingface.co/datasets/mattebit/SR-BH2020-fix/blob/main/data_capec_multilabel_fix.csv) under [CC0 1.0](https://huggingface.co/datasets/mattebit/SR-BH2020-fix). The original [SR-BH 2020 release](https://doi.org/10.7910/DVN/OGOIXX) is excluded. The dataset viewer combines both editions.
 
@@ -52,17 +87,3 @@ The normal indicator is the binary label. A zero means attack. The corrected fil
 - `194 - Fake the Source of Data`
 - `34 - HTTP Response Splitting`
 - `33 - HTTP Request Smuggling`
-
-## Request representation
-
-Start with method, a space and path with query. Strip any absolute URL authority. Add nonempty headers in this order on separate lines, using the HTTP header name followed by a colon and a space.
-
-User-Agent, Referer, Origin, Cookie, Content-Type, Accept, Accept-Language, Accept-Encoding, DNT and Connection.
-
-Separate a nonempty body with a blank line. Percent-decode twice as UTF-8, preserve plus signs, then lowercase. For grouping only, replace each decimal digit with a zero. Distinct requests are stored once locally, with a separate index retaining the label and group for every occurrence. No timestamp, network metadata, Host, response or label is a feature.
-
-## CSIC 2010
-
-The [public archive](https://github.com/msudol/Web-Application-Attack-Datasets/tree/master/OriginalDataSets/csic_2010) provides both test files without sign-in. We use its {FILES["normalTrafficTest.txt"][1]:,} normal requests and {FILES["anomalousTrafficTest.txt"][1]:,} anomalous requests only for a separate evaluation. The anomalous class can include malformed traffic. Redistribution rights are unclear, so only aggregates are reported.
-
-The downloader verifies each file's SHA-256 and record count. Keep all inputs and request-level files local.

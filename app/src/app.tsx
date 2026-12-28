@@ -22,7 +22,7 @@ function Marked({row}: {row: Scored}) {
     pieces.push(<mark key={span.start}>{row.text.slice(span.start, span.end)}</mark>);
     pos = span.end;
   }
-  return <code>{pieces}{row.text.slice(pos)}</code>;
+  return <code>{row.method} {pieces}{row.text.slice(pos)}</code>;
 }
 
 function CorrectionDialog({row, close, save}: {
@@ -68,8 +68,8 @@ function Results({run, changeRun, update}: {run:Run;changeRun:(n:number)=>void;u
   return <section className="results" aria-labelledby="results-title">
     <div className="results-head">
       <div className="run-title"><h2 id="results-title">Run {run.id}</h2>
-        {run.latest > 1 && <nav aria-label="Saved runs">
-          <button aria-label="Previous run" disabled={run.id===1 || !complete} onClick={()=>changeRun(run.id-1)}>‹</button>
+        {run.latest > run.oldest && <nav aria-label="Saved runs">
+          <button aria-label="Previous run" disabled={run.id<=run.oldest || !complete} onClick={()=>changeRun(run.id-1)}>‹</button>
           <button aria-label="Next run" disabled={run.id===run.latest || !complete} onClick={()=>changeRun(run.id+1)}>›</button>
         </nav>}
         <span className="muted" role="status">{run.rows.length-bad} scored · {bad} unreadable</span>
@@ -94,6 +94,7 @@ function Results({run, changeRun, update}: {run:Run;changeRun:(n:number)=>void;u
         </tr>;
       })}</tbody>
     </table></div>}
+    {run.rows.length > bad && <p className="muted">Shown as the model reads them: decoded, in lower case, without ordinary headers. The marks show what raised a score.</p>}
     <section className="details">
       <h3><Icon name="search"/> Explanations</h3>
       {!complete && <p role="status">{run.phase === "explaining" ? "Scores saved. Preparing explanations…" : "Reading and scoring requests…"}</p>}
@@ -161,7 +162,7 @@ export default function App() {
     </div></header>
     <main className="wrap">
       <h1>Review web requests</h1>
-      <p className="intro">Paste combined logs or raw HTTP requests. Remove credentials and personal details first.</p>
+      <p className="intro">Paste combined logs or raw HTTP requests. Remove credentials and personal details first. Saved runs are deleted after 30 days.</p>
       <Editor busy={busy} submit={input=>load(0,input)}/>
       {error && <p role="alert">{error}</p>}
       {run ? <Results key={run.id} run={run} changeRun={id=>load(id)} update={setRun}/> : <Scale/>}

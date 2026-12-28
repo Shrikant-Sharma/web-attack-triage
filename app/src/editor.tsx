@@ -22,16 +22,16 @@ export function Icon({name}:{name:keyof typeof icons | "brand"}) {
 }
 
 const example = [
-  "GET /about HTTP/1.1",
-  "GET /shop/item/21 HTTP/1.1",
-  "GET /.git/ HTTP/1.1",
-  "GET /cart HTTP/2",
-  "GET /search?q=union%20select HTTP/1.1",
-  "GET /images/blue.png HTTP/2",
-  "GET /test?file=..%2F HTTP/1.1",
-  "GET /news?year=2026 HTTP/1.1",
-  "GET /docs/intro HTTP/2",
-  "GET /sitemap.xml HTTP/1.1"
+  "GET /about HTTP/2",
+  "GET /shop/item/21 HTTP/2",
+  "GET /.env HTTP/1.1",
+  "GET /search?q=o%27reilly+books HTTP/2",
+  "GET /item?id=7%27%20OR%20%271%27= HTTP/1.1",
+  "GET /blog/select-the-right-union-suit HTTP/2",
+  "GET /download?file=..%2F..%2F HTTP/1.1",
+  "GET /test.php HTTP/1.1",
+  "GET /contact.php HTTP/1.1",
+  "GET /images/blue.png HTTP/2"
 ].join("\n");
 
 export function Editor({busy,submit}:{busy:boolean;submit:(input:string)=>void}) {

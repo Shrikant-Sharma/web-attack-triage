@@ -1,8 +1,8 @@
 import unittest
 import numpy as np
 
-from get_data import DATA, FILES, SR
-from split import partition, EXPECTED
+from get_data import DATA
+from split import EXPECTED, RECORDS, partition
 
 
 class SplitTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class SplitTests(unittest.TestCase):
     def test_dates_and_groups(self):
         with np.load(DATA / "rows.npz") as rows:
             day, part, group, y = (rows[k] for k in ("day", "part", "group", "y"))
-            self.assertEqual(len(day) + 2 + 362 + 4660, FILES[SR][1])
+            self.assertEqual(len(day) + 2 + 362 + 4660, RECORDS)
             self.assertEqual(len(set(day)), 13)
             for name, counts in EXPECTED.items():
                 labels = y[part == name]

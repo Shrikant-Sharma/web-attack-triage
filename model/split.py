@@ -1,16 +1,17 @@
-"""Build per-row metadata separately from a local table of distinct request texts."""
+"""Split the attack collection by log time. Rows are kept apart from the table of distinct request texts."""
 import csv
 from datetime import datetime
 import json
 
 import numpy as np
 
-from get_data import DATA, FILES, ROOT, SR
+from get_data import DATA, ROOT, SR
 from request_text import from_sr, group_key
 
 EXCLUDED_AGENT = "http://www.useragentstring.com/Firefox25.0_id_19710.php"
 TRAIN_END = "2020-07-18T06:00:00"
 VALID_END = "2020-07-19T00:00:00"
+RECORDS = 907815
 EXPECTED = {"train": (284071, 14947), "validation": (182601, 8257), "test": (41588, 371327)}
 
 
@@ -60,7 +61,7 @@ def load_rows():
             attacks.append(attack)
             masks.append(mask)
             lines.append(number)
-    if (len(ids) + missing + excluded + november != FILES[SR][1]
+    if (len(ids) + missing + excluded + november != RECORDS
             or excluded != 362 or missing != 2 or november != 4660):
         raise ValueError("Run get_data.py to check the input")
     with (DATA / "texts.jsonl").open("w", encoding="utf-8", newline="\n") as out:
@@ -95,6 +96,8 @@ def describe(data, columns, missing, excluded, november):
               "because that date contains duplicates from July 17. "
               f"Also excluded {missing} records with no time, method or request target. "
               "See [data notes](../docs/data.md).", "",
+              "The model takes the scanner's attack strings and the site's harmless pages from the training part only. "
+              "The validation part served an earlier model and is left alone now. The later days are for testing.", "",
               "| Set | Attacks | Normal | Rows | Groups | Exact texts |",
               "|---|---:|---:|---:|---:|---:|"]
     for name, keep in (("Train", train), ("Validation", part == "validation"),
@@ -122,40 +125,6 @@ def describe(data, columns, missing, excluded, november):
     report = "\n".join(output) + "\n"
     (ROOT / "results/split.md").write_text(report, encoding="utf-8", newline="\n")
     print(report)
-    unknown = (y & (data["mask"] == 0)).sum()
-    doc = f"""# Request data
-
-## SR-BH 2020
-
-We use only [the corrected CSV](https://huggingface.co/datasets/mattebit/SR-BH2020-fix/blob/main/{SR}) under [CC0 1.0](https://huggingface.co/datasets/mattebit/SR-BH2020-fix). The original [SR-BH 2020 release](https://doi.org/10.7910/DVN/OGOIXX) is excluded. The dataset viewer combines both editions.
-
-The checked CSV has {len(y)+missing+excluded+november:,} records and {len(columns)} columns. Of these records, {missing} lack a timestamp, method and target. We also exclude {excluded:,} requests with the exact, case-sensitive raw User-Agent `{EXCLUDED_AGENT}` before normalization. The author identified this value as a source of spurious attack labels on ordinary page requests. We exclude matches throughout the file without relabeling them.
-
-November 1 contains 4,666 records, of which 2,920 match July 17 to the second and source port. Of these, 2,919 match every field except the date. One also differs in content type, body and labels. To avoid testing on replayed traffic we exclude the whole date. Six of those records had already been removed by the user-agent filter, so November accounts for {november:,} additional exclusions.
-
-The remaining {len(y):,} span {len(np.unique(day))} calendar dates. See [the split](../results/split.md).
-
-The normal indicator is the binary label. A zero means attack. The corrected file includes {unknown:,} labeled attacks without a CAPEC subtype. Multiple types can apply. [The authors](https://huggingface.co/datasets/mattebit/SR-BH2020-fix#relabeling-details) warn that automated corrections may also flag harmless requests.
-
-### Columns in file order
-
-""" + "\n".join(f"- `{column}`" for column in columns) + """
-
-## Request representation
-
-Start with method, a space and path with query. Strip any absolute URL authority. Add nonempty headers in this order on separate lines, using the HTTP header name followed by a colon and a space.
-
-User-Agent, Referer, Origin, Cookie, Content-Type, Accept, Accept-Language, Accept-Encoding, DNT and Connection.
-
-Separate a nonempty body with a blank line. Percent-decode twice as UTF-8, preserve plus signs, then lowercase. For grouping only, replace each decimal digit with a zero. Distinct requests are stored once locally, with a separate index retaining the label and group for every occurrence. No timestamp, network metadata, Host, response or label is a feature.
-
-## CSIC 2010
-
-The [public archive](https://github.com/msudol/Web-Application-Attack-Datasets/tree/master/OriginalDataSets/csic_2010) provides both test files without sign-in. We use its {FILES["normalTrafficTest.txt"][1]:,} normal requests and {FILES["anomalousTrafficTest.txt"][1]:,} anomalous requests only for a separate evaluation. The anomalous class can include malformed traffic. Redistribution rights are unclear, so only aggregates are reported.
-
-The downloader verifies each file's SHA-256 and record count. Keep all inputs and request-level files local.
-"""
-    (ROOT / "docs/data.md").write_text(doc, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

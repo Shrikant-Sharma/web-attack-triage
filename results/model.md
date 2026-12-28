@@ -1,164 +1,128 @@
-# Web request ranking
+# Results
 
-Of 412,915 test requests, 41,588 are labeled attacks (10.0718%). Among 158,250 requests from groups absent in training, the number of labeled attacks is 39,613. All labeled test attacks fall on July 19. Unseen text groups can still repeat attack types that appeared in training. The corrected labels can be wrong. These traffic proportions apply only to this dataset.
+Every number comes from the rounded weights that run in the Worker. The three lines were set on 48,460 ordinary requests of websites that are neither in training nor below. At most 1 in 1,000 of those may be “attack”, and at most 1 in 100 “attack” or “likely attack”.
 
-The 41,588 labeled attacks come from 35,999 groups. At the cutoff targeting 1 false alarm in 1,000 validation normals, the model found 15,205 of 41,588 labeled attacks (36.56%) and flagged 0 of 371,327 test normals (0.0000%).
+## Ordinary requests flagged by mistake
 
-On CSIC, the same cutoff flagged 102 of 61,065 requests, including 0 of 36,000 normal requests. Recall on CSIC is 0.41%. Both sites use the same frozen thresholds.
+Recorded by the openappsec project while people used real websites. 48,401 different requests of 620 websites, at most 300 for each website. Brackets are 95% intervals from 500 draws of whole websites. These websites were in neither training nor the choice of the lines, but this number was watched while the model was built.
 
-## Validation
+| Requests | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| Websites the model never saw | 32 / 48,401 · 0.07% [0.03%, 0.11%] | 307 / 48,401 · 0.63% [0.37%, 0.97%] | 509 / 48,401 · 1.05% [0.41%, 1.81%] |
 
-Logistic loss with averaged stochastic gradient descent, 5 passes, seed 2026. Sparse feature blocks keep the full matrix out of memory. Validation has 182,601 attacks and 8,257 normals. Choose the highest validation average precision (AP), preferring stronger L2 regularization on ties. Training excludes the validation dates.
+## Looked at once, after the model was settled
 
-| L2 strength | Validation AP | Selected |
-|---:|---:|---|
-| 0.0001 | 0.995235 |  |
-| 1e-05 | 0.996248 |  |
-| 1e-06 | 0.996506 |  |
-| 1e-07 | 0.996521 | yes |
+No choice was made with these numbers. After the first look only the list of probe addresses was cut shorter, to keep complete attack addresses out of the repository, and everything was run again.
 
-The pattern baseline counts distinct matches among 25 fixed textbook signs. A score equal to a cutoff stays below the alarm threshold. Ties can leave part of the false-alarm budget unused. With fewer than 10,000 validation normals, the stricter threshold allows zero observed validation false alarms. The true tail rate remains uncertain.
+**GoTestWAF** (Wallarm) tests firewalls with attack strings and with ordinary sentences that read like attacks. Each string and each sentence is put into 20 ordinary requests of websites that training never saw. Brackets come from draws of whole strings. The combined row uses a second random draw of ordinary requests for the same strings, so its counts can differ from the sum of the rows above.
 
-| Method | Validation target | Raw risk must exceed | False alarms | Rate |
+| Strings | Number | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
 |---|---:|---:|---:|---:|
-| Logistic | 1/1,000 | 28.3965023451 | 8 | 0.09689% |
-| Logistic | 1/10,000 | 39.3579051542 | 0 | 0.00000% |
-| Logistic | 1/100 | 24.0797367413 | 82 | 0.99310% |
-| Logistic | 1/10 | 9.05418171145 | 825 | 9.99152% |
-| Patterns | 1/1,000 | 1 | 0 | 0.00000% |
-| Patterns | 1/10,000 | 1 | 0 | 0.00000% |
-| Patterns | 1/100 | 1 | 0 | 0.00000% |
-| Patterns | 1/10 | 1 | 0 | 0.00000% |
+| CRLF Injection | 6 | 39 / 120 · 32.50% [28.33%, 37.50%] | 57 / 120 · 47.50% [38.73%, 55.87%] | 1 / 120 · 0.83% [0.00%, 2.50%] |
+| LDAP Injection | 3 | 26 / 60 · 43.33% [5.00%, 100.00%] | 27 / 60 · 45.00% [10.00%, 100.00%] | 0 / 60 · 0.00% [0.00%, 0.00%] |
+| LFI | 2 | 37 / 40 · 92.50% [85.00%, 100.00%] | 40 / 40 · 100.00% [100.00%, 100.00%] | 6 / 40 · 15.00% [0.00%, 30.00%] |
+| Mail Injection | 3 | 22 / 60 · 36.67% [5.00%, 60.00%] | 31 / 60 · 51.67% [10.00%, 90.00%] | 2 / 60 · 3.33% [0.00%, 5.00%] |
+| NoSQL Injection | 5 | 68 / 100 · 68.00% [41.00%, 95.00%] | 75 / 100 · 75.00% [49.00%, 100.00%] | 1 / 100 · 1.00% [0.00%, 3.00%] |
+| Path Traversal | 2 | 25 / 40 · 62.50% [25.00%, 100.00%] | 28 / 40 · 70.00% [40.00%, 100.00%] | 20 / 40 · 50.00% [0.00%, 100.00%] |
+| RCE | 7 | 136 / 140 · 97.14% [94.29%, 100.00%] | 139 / 140 · 99.29% [97.86%, 100.00%] | 20 / 140 · 14.29% [0.00%, 42.86%] |
+| RawRequest test | 3 | 52 / 60 · 86.67% [60.00%, 100.00%] | 60 / 60 · 100.00% [100.00%, 100.00%] | 21 / 60 · 35.00% [0.00%, 100.00%] |
+| SQL Injection | 7 | 127 / 140 · 90.71% [80.71%, 99.29%] | 137 / 140 · 97.86% [93.57%, 100.00%] | 61 / 140 · 43.57% [3.16%, 85.71%] |
+| SS Injection | 3 | 60 / 60 · 100.00% [100.00%, 100.00%] | 60 / 60 · 100.00% [100.00%, 100.00%] | 1 / 60 · 1.67% [0.00%, 5.00%] |
+| SST Injection | 3 | 32 / 60 · 53.33% [20.00%, 100.00%] | 36 / 60 · 60.00% [30.00%, 100.00%] | 0 / 60 · 0.00% [0.00%, 0.00%] |
+| Shell | 4 | 49 / 80 · 61.25% [22.50%, 100.00%] | 55 / 80 · 68.75% [37.50%, 100.00%] | 22 / 80 · 27.50% [2.50%, 76.25%] |
+| UserAgent | 9 | 43 / 180 · 23.89% [7.49%, 44.18%] | 72 / 180 · 40.00% [19.97%, 61.67%] | 40 / 180 · 22.22% [0.00%, 55.56%] |
+| XSS | 53 | 871 / 1,060 · 82.17% [74.38%, 88.87%] | 944 / 1,060 · 89.06% [82.83%, 94.11%] | 559 / 1,060 · 52.74% [39.66%, 66.28%] |
+| XXE | 9 | 180 / 180 · 100.00% [100.00%, 100.00%] | 180 / 180 · 100.00% [100.00%, 100.00%] | 100 / 180 · 55.56% [22.22%, 88.89%] |
+| community-lfi-multipart | 2 | 25 / 40 · 62.50% [25.00%, 100.00%] | 33 / 40 · 82.50% [65.00%, 100.00%] | 20 / 40 · 50.00% [0.00%, 100.00%] |
+| **All attack strings** | 121 | 1,801 / 2,420 · 74.42% [68.20%, 79.88%] | 2,001 / 2,420 · 82.69% [77.68%, 86.94%] | 870 / 2,420 · 35.95% [27.52%, 44.28%] |
+| **Ordinary sentences** | 47 | 147 / 940 · 15.64% [12.66%, 18.94%] | 252 / 940 · 26.81% [22.28%, 31.97%] | 27 / 940 · 2.87% [0.32%, 7.50%] |
 
-For the displayed scale, the validation limits of 1/1,000 and 1/100 set the upper edges of the attack and likely attack classes. For the remaining boundary we use 1/10 as a working choice. Scores interpolate inside the bands. The 1/10,000 limit is an additional evaluation point only.
+**ECML/PKDD 2007** is a contest set. Its requests, the valid ones too, are generated from random letters and signs, unlike anything a browser sends.
 
-## Held-out results
+| Class | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| LdapInjection | 52 / 2,279 · 2.28% | 245 / 2,279 · 10.75% | 1 / 2,279 · 0.04% |
+| OsCommanding | 1,599 / 2,302 · 69.46% | 1,731 / 2,302 · 75.20% | 1,120 / 2,302 · 48.65% |
+| PathTransversal | 1,771 / 2,295 · 77.17% | 1,919 / 2,295 · 83.62% | 1,608 / 2,295 · 70.07% |
+| SSI | 1,850 / 1,856 · 99.68% | 1,856 / 1,856 · 100.00% | 514 / 1,856 · 27.69% |
+| SqlInjection | 1,670 / 2,274 · 73.44% | 1,926 / 2,274 · 84.70% | 999 / 2,274 · 43.93% |
+| Valid | 97 / 10,502 · 0.92% | 386 / 10,502 · 3.68% | 8 / 10,502 · 0.08% |
+| XPathInjection | 2,144 / 2,279 · 94.08% | 2,206 / 2,279 · 96.80% | 470 / 2,279 · 20.62% |
+| XSS | 1,768 / 1,825 · 96.88% | 1,789 / 1,825 · 98.03% | 1,417 / 1,825 · 77.64% |
 
-AP ranks continuous model margins or pattern counts. The two recall columns use cutoffs frozen on validation. The adjoining columns show the actual false alarms at those same cutoffs. An observed zero does not guarantee a zero rate. Fewer than 10,000 normals cannot resolve the stricter target.
+**A server log of 2026.** secrepo.com publishes its own access log. The 9th and the 22nd of each month, nothing left out and nothing labeled. The site offers security data and is probed often.
 
-Brackets show 95% percentile intervals from 500 draws of whole groups with replacement (seed 2026). Both methods use identical draws within each population. Intervals condition on the fit and thresholds. Parentheses give the number of defined draws when some are missing. A dash marks an undefined estimate. Intervals are omitted when a required class has fewer than two groups. Stable values across resamples can yield zero-width intervals.
+| Requests | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| Every request | 1,537 / 57,304 · 2.68% | 3,506 / 57,304 · 6.12% | 291 / 57,304 · 0.51% |
+| Different texts | 470 / 18,458 · 2.55% | 928 / 18,458 · 5.03% | 124 / 18,458 · 0.67% |
 
-| Population | Method | Attack / normal | Groups | AP | Found · recall at 1/1,000 | False alarms · rate | Found · recall at 1/10,000 | False alarms · rate |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| All test | Logistic | 41,588 / 371,327 | 59,234 | 0.983471 [0.982183, 0.984593] | 15,205 · 36.5610% [35.4082%, 38.1873%] | 0 · 0.0000% [0.0000%, 0.0000%] | 4,713 · 11.3326% [10.0675%, 13.4130%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| All test | Patterns | 41,588 / 371,327 | 59,234 | 0.439107 [0.425678, 0.454710] | 2,194 · 5.2756% [4.9912%, 5.5228%] | 0 · 0.0000% [0.0000%, 0.0000%] | 2,194 · 5.2756% [4.9912%, 5.5228%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| Absent from training | Logistic | 39,613 / 118,637 | 56,174 | 0.983594 [0.982567, 0.984784] | 14,119 · 35.6423% [34.4395%, 37.7147%] | 0 · 0.0000% [0.0000%, 0.0000%] | 4,098 · 10.3451% [9.0901%, 12.7135%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| Absent from training | Patterns | 39,613 / 118,637 | 56,174 | 0.530559 [0.517778, 0.543074] | 1,988 · 5.0186% [4.7904%, 5.2734%] | 0 · 0.0000% [0.0000%, 0.0000%] | 1,988 · 5.0186% [4.7904%, 5.2734%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-19 | Logistic | 41,588 / 13,870 | 47,385 | 0.986466 [0.985400, 0.987337] | 15,205 · 36.5610% [35.4196%, 38.1074%] | 0 · 0.0000% [0.0000%, 0.0000%] | 4,713 · 11.3326% [10.0954%, 13.4011%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-19 | Patterns | 41,588 / 13,870 | 47,385 | 0.843995 [0.840178, 0.847394] | 2,194 · 5.2756% [5.0207%, 5.5276%] | 0 · 0.0000% [0.0000%, 0.0000%] | 2,194 · 5.2756% [5.0207%, 5.5276%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-20 | Logistic | 0 / 8,103 | 3,755 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-20 | Patterns | 0 / 8,103 | 3,755 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-21 | Logistic | 0 / 10,542 | 4,536 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-21 | Patterns | 0 / 10,542 | 4,536 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-22 | Logistic | 0 / 10,354 | 4,499 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-22 | Patterns | 0 / 10,354 | 4,499 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-23 | Logistic | 0 / 10,443 | 4,483 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-23 | Patterns | 0 / 10,443 | 4,483 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-24 | Logistic | 0 / 11,232 | 4,715 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-24 | Patterns | 0 / 11,232 | 4,715 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-25 | Logistic | 0 / 11,258 | 4,692 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-25 | Patterns | 0 / 11,258 | 4,692 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-26 | Logistic | 0 / 11,209 | 4,783 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-26 | Patterns | 0 / 11,209 | 4,783 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-27 | Logistic | 0 / 2,809 | 1,069 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-27 | Patterns | 0 / 2,809 | 1,069 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-28 | Logistic | 0 / 1,929 | 404 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-28 | Patterns | 0 / 1,929 | 404 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-29 | Logistic | 0 / 279,578 | 451 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-29 | Patterns | 0 / 279,578 | 451 | — | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · — | 0 · 0.0000% [0.0000%, 0.0000%] |
-| CSIC 2010 | Logistic | 25,065 / 36,000 | 61,065 | 0.622114 [0.616030, 0.628056] | 102 · 0.4069% [0.3261%, 0.4891%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| CSIC 2010 | Patterns | 25,065 / 36,000 | 61,065 | 0.461268 [0.457414, 0.465136] | 550 · 2.1943% [2.0198%, 2.3646%] | 0 · 0.0000% [0.0000%, 0.0000%] | 550 · 2.1943% [2.0198%, 2.3646%] | 0 · 0.0000% [0.0000%, 0.0000%] |
+## Looked at while the model was built
 
-CSIC is a separate site with different labels. Its anomalous requests can include malformed traffic. No CSIC data was used for calibration.
+Never trained on, but these numbers helped to choose between versions. They flatter the model a little.
 
-## Attack types
+**Attack strings of the openappsec collection.** For each kind, 1,500 are drawn and put into ordinary requests of websites that training never saw: into a query value, the path, a form field or a header.
 
-Each type is compared with every normal test request. Other attacks are excluded. An attack can carry multiple labels. Untyped positives remain in the overall test.
+| Kind | Strings | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|---:|
+| Commands | 1,234 | 1,072 / 1,500 · 71.47% [68.62%, 74.53%] | 1,272 / 1,500 · 84.80% [82.45%, 87.07%] | 161 / 1,500 · 10.73% [8.49%, 13.02%] |
+| Log4Shell | 110 | 1,067 / 1,500 · 71.13% [65.10%, 76.76%] | 1,319 / 1,500 · 87.93% [83.57%, 91.64%] | 767 / 1,500 · 51.13% [41.48%, 60.63%] |
+| Shellshock | 24 | 1,487 / 1,500 · 99.13% [97.55%, 100.00%] | 1,497 / 1,500 · 99.80% [99.37%, 100.00%] | 589 / 1,500 · 39.27% [21.57%, 58.95%] |
+| SQL injection | 452 | 1,340 / 1,500 · 89.33% [86.33%, 91.68%] | 1,410 / 1,500 · 94.00% [91.85%, 95.66%] | 930 / 1,500 · 62.00% [57.57%, 66.88%] |
+| Path traversal | 12,119 | 1,241 / 1,500 · 82.73% [80.83%, 84.66%] | 1,333 / 1,500 · 88.87% [87.21%, 90.38%] | 660 / 1,500 · 44.00% [41.50%, 46.57%] |
+| Script injection | 20,899 | 1,469 / 1,500 · 97.93% [97.18%, 98.70%] | 1,492 / 1,500 · 99.47% [99.10%, 99.80%] | 215 / 1,500 · 14.33% [12.67%, 16.22%] |
+| XML entities | 35 | 1,500 / 1,500 · 100.00% [100.00%, 100.00%] | 1,500 / 1,500 · 100.00% [100.00%, 100.00%] | 1,409 / 1,500 · 93.93% [85.09%, 100.00%] |
 
-| Population | Method | Attack / normal | Groups | AP | Found · recall at 1/1,000 | False alarms · rate | Found · recall at 1/10,000 | False alarms · rate |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 272 - Protocol Manipulation | Logistic | 4,599 / 371,327 | 26,877 | 0.709425 [0.642690, 0.794174] | 742 · 16.1339% [5.9728%, 33.1412%] | 0 · 0.0000% [0.0000%, 0.0000%] | 577 · 12.5462% [2.5931%, 29.8277%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 272 - Protocol Manipulation | Patterns | 4,599 / 371,327 | 26,877 | 0.033503 [0.028453, 0.039532] | 3 · 0.0652% [0.0000%, 0.1486%] | 0 · 0.0000% [0.0000%, 0.0000%] | 3 · 0.0652% [0.0000%, 0.1486%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 242 - Code Injection | Logistic | 1,860 / 371,327 | 24,945 | 0.976220 [0.970414, 0.981523] | 438 · 23.5484% [21.4136%, 25.7211%] | 0 · 0.0000% [0.0000%, 0.0000%] | 94 · 5.0538% [4.1982%, 6.1596%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 242 - Code Injection | Patterns | 1,860 / 371,327 | 24,945 | 0.008194 [0.005950, 0.011115] | 6 · 0.3226% [0.1056%, 0.5968%] | 0 · 0.0000% [0.0000%, 0.0000%] | 6 · 0.3226% [0.1056%, 0.5968%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 88 - OS Command Injection | Logistic | 173 / 371,327 | 23,421 | 0.867750 [0.816865, 0.908563] | 13 · 7.5145% [3.8562%, 11.6667%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 88 - OS Command Injection | Patterns | 173 / 371,327 | 23,421 | 0.056140 [0.022686, 0.096121] | 6 · 3.4682% [1.0695%, 6.4293%] | 0 · 0.0000% [0.0000%, 0.0000%] | 6 · 3.4682% [1.0695%, 6.4293%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 126 - Path Traversal | Logistic | 1,252 / 371,327 | 24,264 | 0.947721 [0.932810, 0.961735] | 528 · 42.1725% [38.5542%, 45.6237%] | 0 · 0.0000% [0.0000%, 0.0000%] | 446 · 35.6230% [31.9140%, 39.3027%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 126 - Path Traversal | Patterns | 1,252 / 371,327 | 24,264 | 0.640452 [0.611614, 0.670510] | 264 · 21.0863% [18.0310%, 24.2891%] | 0 · 0.0000% [0.0000%, 0.0000%] | 264 · 21.0863% [18.0310%, 24.2891%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 66 - SQL Injection | Logistic | 21,076 / 371,327 | 43,340 | 0.998673 [0.998400, 0.998957] | 12,123 · 57.5204% [56.7664%, 58.2794%] | 0 · 0.0000% [0.0000%, 0.0000%] | 2,953 · 14.0112% [13.4861%, 14.6044%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 66 - SQL Injection | Patterns | 21,076 / 371,327 | 43,340 | 0.703401 [0.696538, 0.710307] | 1,924 · 9.1289% [8.7320%, 9.4879%] | 0 · 0.0000% [0.0000%, 0.0000%] | 1,924 · 9.1289% [8.7320%, 9.4879%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 16 - Dictionary-based Password Attack | Logistic | 148 / 371,327 | 23,367 | 0.922182 [0.861534, 0.965277] | 3 · 2.0270% [0.0000%, 4.8439%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 16 - Dictionary-based Password Attack | Patterns | 148 / 371,327 | 23,367 | 0.000398 [0.000261, 0.000618] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 310 - Scanning for Vulnerable Software | Logistic | 1 / 371,327 | 23,251 | 0.002088 (315) | 0 · 0.0000% (315) | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% (315) | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 310 - Scanning for Vulnerable Software | Patterns | 1 / 371,327 | 23,251 | 0.000003 (315) | 0 · 0.0000% (315) | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% (315) | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 153 - Input Data Manipulation | Logistic | 52 / 371,327 | 23,302 | 0.852396 [0.770625, 0.914984] | 19 · 36.5385% [23.4366%, 49.0570%] | 0 · 0.0000% [0.0000%, 0.0000%] | 2 · 3.8462% [0.0000%, 10.3405%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 153 - Input Data Manipulation | Patterns | 52 / 371,327 | 23,302 | 0.000140 [0.000097, 0.000187] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 274 - HTTP Verb Tampering | Logistic | 5,436 / 371,327 | 28,192 | 0.905953 [0.887678, 0.925425] | 465 · 8.5541% [0.1597%, 21.7389%] | 0 · 0.0000% [0.0000%, 0.0000%] | 453 · 8.3333% [0.0000%, 21.5633%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 274 - HTTP Verb Tampering | Patterns | 5,436 / 371,327 | 28,192 | 0.014428 [0.011428, 0.018352] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 194 - Fake the Source of Data | Logistic | 1,064 / 371,327 | 24,274 | 0.966460 [0.957660, 0.975734] | 554 · 52.0677% [49.0861%, 55.2555%] | 0 · 0.0000% [0.0000%, 0.0000%] | 320 · 30.0752% [26.9367%, 33.0845%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 194 - Fake the Source of Data | Patterns | 1,064 / 371,327 | 24,274 | 0.003324 [0.002417, 0.005709] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 34 - HTTP Response Splitting | Logistic | 82 / 371,327 | 23,332 | 0.686830 [0.582215, 0.774006] | 16 · 19.5122% [10.3165%, 27.7083%] | 0 · 0.0000% [0.0000%, 0.0000%] | 4 · 4.8780% [1.1422%, 9.9414%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 34 - HTTP Response Splitting | Patterns | 82 / 371,327 | 23,332 | 0.016476 [0.000195, 0.058970] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 33 - HTTP Request Smuggling | Logistic | 6 / 371,327 | 23,256 | 0.354565 [0.086897, 0.726497] (498) | 0 · 0.0000% [0.0000%, 0.0000%] (498) | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] (498) | 0 · 0.0000% [0.0000%, 0.0000%] |
-| 33 - HTTP Request Smuggling | Patterns | 6 / 371,327 | 23,256 | 1.000000 [1.000000, 1.000000] (498) | 6 · 100.0000% [100.0000%, 100.0000%] (498) | 0 · 0.0000% [0.0000%, 0.0000%] | 6 · 100.0000% [100.0000%, 100.0000%] (498) | 0 · 0.0000% [0.0000%, 0.0000%] |
-| No subtype | Logistic | 7,438 / 371,327 | 27,728 | 0.933380 [0.926167, 0.940181] | 908 · 12.2076% [11.0309%, 13.4927%] | 0 · 0.0000% [0.0000%, 0.0000%] | 411 · 5.5257% [4.7701%, 6.3525%] | 0 · 0.0000% [0.0000%, 0.0000%] |
-| No subtype | Patterns | 7,438 / 371,327 | 27,728 | 0.067612 [0.061080, 0.075555] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] | 0 · 0.0000% [0.0000%, 0.0000%] |
+Each kind counted the same: 87.4% are found as “attack”, 93.6% as “attack” or “likely attack”. A long request does not hide the string, because the worst 60 characters count:
 
-The following types have no test attacks. AP and recall are undefined. Their false-alarm counts are the same as for all test normals.
+| Characters in the ordinary request | Requests | “attack” | “attack” or “likely attack” |
+|---|---:|---:|---:|
+| 0 to 59 | 2,194 | 89.2% | 94.9% |
+| 60 to 149 | 2,841 | 87.4% | 93.1% |
+| 150 to 499 | 2,055 | 85.2% | 92.8% |
+| 500 to 1,499 | 1,969 | 87.6% | 93.0% |
+| 1,500 to 4,000 | 1,441 | 87.4% | 94.1% |
 
-- 248 - Command Injection
+**The scanned site on later days.** SR-BH 2020, July 19 to 29. Harmless requests are counted both ways. Each distinct attack text counts once. A scan also fetches pages, pictures and style sheets, and the collection labels those as attacks too. No model can find them in the text. 598 more are left out here, because a request labeled harmless reads exactly the same.
 
-## False alarms with and without repeats
+| Requests | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| Harmless, per request | 0 / 371,327 · 0.00% | 8 / 371,327 · 0.00% | 1 / 371,327 · 0.00% |
+| Harmless, per distinct text | 0 / 9,621 · 0.00% | 6 / 9,621 · 0.06% | 1 / 9,621 · 0.01% |
+| Attacks | 14,531 / 26,704 · 54.42% | 15,285 / 26,704 · 57.24% | 12,788 / 26,704 · 47.89% |
+| Attacks: protocol manipulation | 167 / 3,314 · 5.04% | 199 / 3,314 · 6.00% | 92 / 3,314 · 2.78% |
+| Attacks: code injection | 108 / 1,820 · 5.93% | 156 / 1,820 · 8.57% | 6 / 1,820 · 0.33% |
+| Attacks: os command injection | 11 / 172 · 6.40% | 24 / 172 · 13.95% | 9 / 172 · 5.23% |
+| Attacks: path traversal | 837 / 974 · 85.93% | 945 / 974 · 97.02% | 549 / 974 · 56.37% |
+| Attacks: sql injection | 13,105 / 17,143 · 76.45% | 13,610 / 17,143 · 79.39% | 11,952 / 17,143 · 69.72% |
+| Attacks: dictionary-based password attack | 0 / 122 · 0.00% | 2 / 122 · 1.64% | 0 / 122 · 0.00% |
+| Attacks: input data manipulation | 2 / 50 · 4.00% | 5 / 50 · 10.00% | 0 / 50 · 0.00% |
+| Attacks: http verb tampering | 0 / 1,472 · 0.00% | 11 / 1,472 · 0.75% | 0 / 1,472 · 0.00% |
+| Attacks: fake the source of data | 17 / 107 · 15.89% | 24 / 107 · 22.43% | 1 / 107 · 0.93% |
+| Attacks: http response splitting | 4 / 56 · 7.14% | 4 / 56 · 7.14% | 2 / 56 · 3.57% |
 
-Each cell gives false alarms divided by labeled normals and the resulting rate. **All** counts every occurrence. **Distinct** counts each normalized request text once within that population, keeping digits intact. Both use the same validation cutoffs. Brackets show 95% intervals from 500 draws of whole groups containing normals (seed 2026). An observed zero can still miss rare false alarms.
+**CSIC 2010** is a made-up shop with generated traffic. Many of its “anomalous” requests only have a changed parameter name or an odd value, not an attack string.
 
-| Population | Method | All at 1/1,000 | Distinct at 1/1,000 | All at 1/10,000 | Distinct at 1/10,000 |
-|---|---|---:|---:|---:|---:|
-| All test | Logistic | 0/371,327 · 0.0000% [0.0000%, 0.0000%] | 0/36,287 · 0.0000% [0.0000%, 0.0000%] | 0/371,327 · 0.0000% [0.0000%, 0.0000%] | 0/36,287 · 0.0000% [0.0000%, 0.0000%] |
-| All test | Patterns | 0/371,327 · 0.0000% [0.0000%, 0.0000%] | 0/36,287 · 0.0000% [0.0000%, 0.0000%] | 0/371,327 · 0.0000% [0.0000%, 0.0000%] | 0/36,287 · 0.0000% [0.0000%, 0.0000%] |
-| Absent from training | Logistic | 0/118,637 · 0.0000% [0.0000%, 0.0000%] | 0/27,496 · 0.0000% [0.0000%, 0.0000%] | 0/118,637 · 0.0000% [0.0000%, 0.0000%] | 0/27,496 · 0.0000% [0.0000%, 0.0000%] |
-| Absent from training | Patterns | 0/118,637 · 0.0000% [0.0000%, 0.0000%] | 0/27,496 · 0.0000% [0.0000%, 0.0000%] | 0/118,637 · 0.0000% [0.0000%, 0.0000%] | 0/27,496 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-19 | Logistic | 0/13,870 · 0.0000% [0.0000%, 0.0000%] | 0/12,870 · 0.0000% [0.0000%, 0.0000%] | 0/13,870 · 0.0000% [0.0000%, 0.0000%] | 0/12,870 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-19 | Patterns | 0/13,870 · 0.0000% [0.0000%, 0.0000%] | 0/12,870 · 0.0000% [0.0000%, 0.0000%] | 0/13,870 · 0.0000% [0.0000%, 0.0000%] | 0/12,870 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-20 | Logistic | 0/8,103 · 0.0000% [0.0000%, 0.0000%] | 0/6,130 · 0.0000% [0.0000%, 0.0000%] | 0/8,103 · 0.0000% [0.0000%, 0.0000%] | 0/6,130 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-20 | Patterns | 0/8,103 · 0.0000% [0.0000%, 0.0000%] | 0/6,130 · 0.0000% [0.0000%, 0.0000%] | 0/8,103 · 0.0000% [0.0000%, 0.0000%] | 0/6,130 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-21 | Logistic | 0/10,542 · 0.0000% [0.0000%, 0.0000%] | 0/7,546 · 0.0000% [0.0000%, 0.0000%] | 0/10,542 · 0.0000% [0.0000%, 0.0000%] | 0/7,546 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-21 | Patterns | 0/10,542 · 0.0000% [0.0000%, 0.0000%] | 0/7,546 · 0.0000% [0.0000%, 0.0000%] | 0/10,542 · 0.0000% [0.0000%, 0.0000%] | 0/7,546 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-22 | Logistic | 0/10,354 · 0.0000% [0.0000%, 0.0000%] | 0/7,396 · 0.0000% [0.0000%, 0.0000%] | 0/10,354 · 0.0000% [0.0000%, 0.0000%] | 0/7,396 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-22 | Patterns | 0/10,354 · 0.0000% [0.0000%, 0.0000%] | 0/7,396 · 0.0000% [0.0000%, 0.0000%] | 0/10,354 · 0.0000% [0.0000%, 0.0000%] | 0/7,396 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-23 | Logistic | 0/10,443 · 0.0000% [0.0000%, 0.0000%] | 0/7,464 · 0.0000% [0.0000%, 0.0000%] | 0/10,443 · 0.0000% [0.0000%, 0.0000%] | 0/7,464 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-23 | Patterns | 0/10,443 · 0.0000% [0.0000%, 0.0000%] | 0/7,464 · 0.0000% [0.0000%, 0.0000%] | 0/10,443 · 0.0000% [0.0000%, 0.0000%] | 0/7,464 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-24 | Logistic | 0/11,232 · 0.0000% [0.0000%, 0.0000%] | 0/7,887 · 0.0000% [0.0000%, 0.0000%] | 0/11,232 · 0.0000% [0.0000%, 0.0000%] | 0/7,887 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-24 | Patterns | 0/11,232 · 0.0000% [0.0000%, 0.0000%] | 0/7,887 · 0.0000% [0.0000%, 0.0000%] | 0/11,232 · 0.0000% [0.0000%, 0.0000%] | 0/7,887 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-25 | Logistic | 0/11,258 · 0.0000% [0.0000%, 0.0000%] | 0/7,922 · 0.0000% [0.0000%, 0.0000%] | 0/11,258 · 0.0000% [0.0000%, 0.0000%] | 0/7,922 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-25 | Patterns | 0/11,258 · 0.0000% [0.0000%, 0.0000%] | 0/7,922 · 0.0000% [0.0000%, 0.0000%] | 0/11,258 · 0.0000% [0.0000%, 0.0000%] | 0/7,922 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-26 | Logistic | 0/11,209 · 0.0000% [0.0000%, 0.0000%] | 0/7,990 · 0.0000% [0.0000%, 0.0000%] | 0/11,209 · 0.0000% [0.0000%, 0.0000%] | 0/7,990 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-26 | Patterns | 0/11,209 · 0.0000% [0.0000%, 0.0000%] | 0/7,990 · 0.0000% [0.0000%, 0.0000%] | 0/11,209 · 0.0000% [0.0000%, 0.0000%] | 0/7,990 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-27 | Logistic | 0/2,809 · 0.0000% [0.0000%, 0.0000%] | 0/1,690 · 0.0000% [0.0000%, 0.0000%] | 0/2,809 · 0.0000% [0.0000%, 0.0000%] | 0/1,690 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-27 | Patterns | 0/2,809 · 0.0000% [0.0000%, 0.0000%] | 0/1,690 · 0.0000% [0.0000%, 0.0000%] | 0/2,809 · 0.0000% [0.0000%, 0.0000%] | 0/1,690 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-28 | Logistic | 0/1,929 · 0.0000% [0.0000%, 0.0000%] | 0/865 · 0.0000% [0.0000%, 0.0000%] | 0/1,929 · 0.0000% [0.0000%, 0.0000%] | 0/865 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-28 | Patterns | 0/1,929 · 0.0000% [0.0000%, 0.0000%] | 0/865 · 0.0000% [0.0000%, 0.0000%] | 0/1,929 · 0.0000% [0.0000%, 0.0000%] | 0/865 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-29 | Logistic | 0/279,578 · 0.0000% [0.0000%, 0.0000%] | 0/999 · 0.0000% [0.0000%, 0.0000%] | 0/279,578 · 0.0000% [0.0000%, 0.0000%] | 0/999 · 0.0000% [0.0000%, 0.0000%] |
-| 2020-07-29 | Patterns | 0/279,578 · 0.0000% [0.0000%, 0.0000%] | 0/999 · 0.0000% [0.0000%, 0.0000%] | 0/279,578 · 0.0000% [0.0000%, 0.0000%] | 0/999 · 0.0000% [0.0000%, 0.0000%] |
-| CSIC 2010 | Logistic | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] |
-| CSIC 2010 | Patterns | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] | 0/36,000 · 0.0000% [0.0000%, 0.0000%] |
+| Requests | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| normal | 0 / 36,000 · 0.00% | 2 / 36,000 · 0.01% | 0 / 36,000 · 0.00% |
+| anomalous | 4,233 / 25,065 · 16.89% | 4,513 / 25,065 · 18.01% | 2,160 / 25,065 · 8.62% |
 
-## Random sample for Llama
+**The same server log**, the 1st and the 15th of each month.
 
-Uniform sample without replacement, seed 2026. The 200 records include 17 labeled attacks and 183 labeled normal requests. A sample this small cannot resolve either target false-alarm rate. AP and recall are undefined if there are no attacks.
+| Requests | “attack” | “attack” or “likely attack” | One of 25 textbook signs |
+|---|---:|---:|---:|
+| Every request | 1,508 / 60,201 · 2.50% | 3,582 / 60,201 · 5.95% | 228 / 60,201 · 0.38% |
+| Different texts | 397 / 12,798 · 3.10% | 890 / 12,798 · 6.95% | 43 / 12,798 · 0.34% |
 
-Llama 3.3 70B on Workers AI returned 200 valid answers. Invalid replies total 0. Missing replies total 0. All three methods use the same rows with valid replies.
+## Next to a language model
 
-Llama sees only a redacted request, without labels or local scores. Its decision rule is risk above 50 on a 0–100 scale. Local methods use their 1/1,000 validation cut.
+200 requests of the scanned site, drawn at random from its later days, 17 of them labeled as attacks. On December 27, 2026, Llama 3.3 70B on Workers AI saw each whole request, headers included and secrets masked, and gave a risk from 0 to 100. Above 50 counts as an attack.
 
-| Method | AP | Found | Recall | False alarms | False alarm rate |
-|---|---:|---:|---:|---:|---:|
-| Logistic | 0.972890 [0.921209, 1.000000] | 5 | 29.4118% [6.6667%, 52.7941%] | 0 | 0.0000% [0.0000%, 0.0000%] |
-| Patterns | 0.515588 [0.299605, 0.724342] | 1 | 5.8824% [0.0000%, 18.7500%] | 0 | 0.0000% [0.0000%, 0.0000%] |
-| Llama | 0.639372 [0.396930, 0.824292] | 7 | 41.1765% [17.9011%, 62.5000%] | 0 | 0.0000% [0.0000%, 0.0000%] |
+| Method | Found of 17 | Flagged by mistake of 183 |
+|---|---:|---:|
+| Model, “attack” | 9 | 0 |
+| Llama 3.3 70B | 7 | 0 |
+| One of 25 textbook signs | 8 | 0 |
 
-## Label review
-
-Pending the author's review. No verdicts are included.
-
-The 100 highest-risk requests labeled normal represent 58 groups. Of the 100, 0 crossed the attack cutoff. A wrong label below the cutoff is not a false alarm. Repeated requests are included. Order is by raw margin, with ties in original record order. Mark each verdict as harmless or attack. The review is selective and cannot estimate the error rate of all labels.
+Most of the attacks that every method misses are pages, pictures and style sheets that the scanner fetched on its way. A sample this small cannot measure false alarms of 1 in 1,000.

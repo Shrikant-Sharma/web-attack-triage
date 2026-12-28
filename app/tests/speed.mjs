@@ -27,17 +27,15 @@ const lengths = requests.map(text => Array.from(text).length);
 for (const values of [lengths, times]) values.sort((a, b) => a - b);
 const median = values => (values[4999] + values[5000]) / 2;
 const p99 = values => values[Math.ceil(values.length * 0.99) - 1];
-const report = `# Scoring speed in Node
+const report = `# Scoring speed
 
-| Measure | Median | 99th percentile |
-|---|---:|---:|
-| Time per request (µs) | ${median(times).toFixed(2)} | ${p99(times).toFixed(2)} |
-| Request length (Unicode code points) | ${median(lengths)} | ${p99(lengths)} |
+| Measure | Median | 99th percentile | Longest |
+|---|---:|---:|---:|
+| Time for a request (µs) | ${median(times).toFixed(0)} | ${p99(times).toFixed(0)} | ${times.at(-1).toFixed(0)} |
+| Characters in a request | ${median(lengths)} | ${p99(lengths)} | ${lengths.at(-1)} |
 
-Node ${process.version} on ${cpus()[0]?.model.trim() ?? process.arch}. The sample contains 10,000 held-out rows selected without replacement using seed 2026. Repeated texts are retained.
+10,000 requests of websites that training never saw, drawn at random. Node ${process.version} on ${cpus()[0]?.model.trim() ?? process.arch}, one thread, after 1,000 calls to warm up. The time covers hashing, all windows, the score and the marked evidence. It leaves out reading the log line.
 
-After 1,000 warm-up calls, one thread scored each canonical request once. A monotonic timer measured normalization, feature hashing, scoring and evidence selection together. The median averages the two middle values. The 99th percentile uses nearest rank.
-
-These local wall times include timer overhead and possible scheduling pauses. They exclude file loading, log parsing, sorting and network calls. They cannot establish Worker CPU usage.
+A Worker on the free plan has 10 ms of processor time for a step. A step scores at most 25 requests or 6,000 characters, because the first calls in a fresh Worker are several times slower than these. The clock inside a Worker stands still during a calculation, so this was measured in Node.
 `;
 writeFileSync(file("../../results/speed.md"), report);

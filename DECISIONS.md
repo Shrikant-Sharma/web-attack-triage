@@ -40,3 +40,45 @@ It never retrains the model by itself. One wrong click would change the scores f
 The corrections can be downloaded. Retraining is a step I take on purpose, with corrections checked by hand and a new test on later days.
 
 Drafted with Claude.
+
+## Why the first model had to go
+
+The first model learned whole requests of one scanned site, and on that site's later days it looked very good. Then twelve ordinary lines went through it and five came back as "attack". It had learned what the scanner looks like, its browser name and its headers, not what an attack looks like.
+A good number on the wrong test is worth nothing, so I started over.
+
+Drafted with Claude.
+
+## Ordinary requests from real websites
+
+An attack is an ordinary request with something in it that doesn't belong. So the examples are made that way: requests recorded on 1,833 real websites, each once as it is and once with an attack string put into it.
+The two differ in nothing else. The string is all the model can learn.
+
+Drafted with Claude.
+
+## Only what a stranger can write
+
+The score reads the address, the body and odd header values. An ordinary browser name says nothing about an attack, and the first model leaned on it.
+It also helps the explanation. An order to the language model that hides in an ordinary header never arrives.
+
+Drafted with Claude.
+
+## Windows of 60 characters
+
+In a long request a short attack drowns among harmless text. So the request is read piece by piece, and its worst 60 characters decide.
+In the test the share of attacks found is about the same in short and in very long requests. The same place is marked on the page, so the analyst sees at once what to look at.
+
+Drafted with Claude.
+
+## Websites apart
+
+Pages of one website look alike. If a website stood in training and in the test, the model would be graded on pages it knows. So every website is in one part only.
+The lines for "attack" and "likely attack" are set on 610 websites of their own, so neither the training nor the test can bend them.
+
+Drafted with Claude.
+
+## One look at the end
+
+While I chose between versions, some tests were looked at again and again, and each look flatters the model. So three sets stayed closed until there was nothing left to choose: GoTestWAF, the contest set of 2007 and 24 days of a real server log.
+Their numbers stand in the results as they came out, the bad ones too.
+
+Drafted with Claude.
