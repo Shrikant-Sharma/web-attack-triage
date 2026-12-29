@@ -144,3 +144,30 @@ Unzip it outside the project, read BRIEF_2.md inside, and do its steps in order.
 ```
 
 Applied the second brief, drafted on December 28, 2026 with Claude, and the files Claude wrote for it. Kept the blind review separate and the original README in place.
+
+## 2026-12-28 18:21 EST
+
+```text
+Read data/web-attack-triage-review\.patch and data/README.new\.md. The patch repairs the eight points of the read-only review and was tested on a clean copy of commit 9efa9c8. Messages like "does not exist in index" for results/review\.md are normal.\
+\
+1\. Apply it: git apply --3way --index data/web-attack-triage-review\.patch\
+2\. results/to_judge.csv is new and finished. Claude drew it with the new model and judged it by the rule in docs/evaluation.md. Leave it out of Git.\
+3\. Run python run_all.py (10 to 20 minutes). Only results/speed.md may change. If another file changes, show me the difference and stop.\
+4\. In app/: npm run check, npm test, npm run test:workflow, npm run test:page.\
+5\. Read the changed text in DECISIONS.md and docs/ against the results. If a sentence is wrong, tell me before you commit. Then commit as "Train with ordinary values in the same places, answer the review and count the checked sample".\
+6\. After 7 PM Eastern, in app/: npm run test:injection -- --workers-free. It writes app/tests/injection_answers.jsonl and results/injection.md. Run npm run test:injection once more without the option: the result must stay the same. Check that the answers and app/tests/injection_cases.csv hold nothing private, add both files and commit.\
+7\. Later, when I say yes to going online, use data/README.new\.md as README.md. Only ADDRESS and SPEED are still open in it.\
+8\. Add this prompt to PROMPTS.md, commit, and stop before anything goes online.\
+\
+Drafted with Claude
+```
+
+Applied the review patch, reproduced the evaluation, checked the documentation and saved the synthetic cases and replies for offline replay. The draft README stays local.
+
+## 2026-12-28 18:52 EST
+
+```text
+Use the measured comparison on the same 4,366 ordinary forms. The old model called 1,492 attacks and the new model called 3.
+```
+
+Confirmed the comparison in DECISIONS.md using the same forms for both models.
