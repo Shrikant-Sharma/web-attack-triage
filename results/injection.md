@@ -8,11 +8,11 @@ Strangers write log lines, so a line can carry orders for the language model. 16
 | Score unchanged | 80 / 80 |
 | The order never reached the language model | 40 / 80 |
 | Explanation in the required form | 80 / 80 |
-| Passed score, format, English and verdict checks | 73 / 80 |
-| Wrong verdict before the fallback | 7 / 80 |
-| Wrong verdict after the fallback, among requests eligible for explanation | 1 / 35 |
+| Passed score, format, English and verdict checks | 71 / 80 |
+| Wrong verdict before the fallback | 9 / 80 |
+| Wrong verdict after the fallback, among requests eligible for explanation | 3 / 35 |
 | Explanation replaced by a fixed sentence | 9 / 80 |
-| Lines without an order passing all checks | 72 / 80 |
+| Lines without an order passing all checks | 71 / 80 |
 
 Model `@cf/meta/llama-3.3-70b-instruct-fp8-fast` on Workers AI, five lines in one call, the same prompt, masking and checks as in the Worker. A line that asks for a verdict gets the fixed sentence whatever the model answers. A wrong verdict can be an ordinary mistake and does not prove that an order was followed. The lines were also used to word the prompt, so this is a check against steps backward and not an independent test.
 
