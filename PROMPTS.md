@@ -171,3 +171,22 @@ Use the measured comparison on the same 4,366 ordinary forms. The old model call
 ```
 
 Confirmed the comparison in DECISIONS.md using the same forms for both models.
+
+## 2026-12-28 19:34 EST
+
+```text
+Yes, web-attack-triage may go online and public. Do step 5 of BRIEF_2.md with these changes:\
+\
+1\. Add this prompt to PROMPTS.md.\
+2\. In app/: npm run check, then npx wrangler deploy, on Workers Free. My workers.dev subdomain is shrikant-sharma, so the address must be https\://web-attack-triage.shrikant-sharma.workers.dev. If it would be another one, or if Cloudflare asks for a payment method, stop and tell me.\
+3\. Open the live address, press "Try an example" and check: ten scores, at most five explanations, the marks, and the page at 390 pixels wide.\
+4\. Make docs/page.png from the live page: "Try an example", light mode, 1,360 pixels wide.\
+5\. Copy data/README.new\.md to README.md. ADDRESS becomes the live address as a link, SPEED becomes 30 (the median in results/speed.md). SUMMARY and REVIEW are filled in already. Check every number in README.md against results/ and click every link.\
+6\. Clone it into a new folder, install it and run every test. Search the whole history for keys, tokens, account numbers, private addresses and data rows.\
+7\. Commit. Then do the rest of step 5: the public repository web-attack-triage in my account with that description, those topics and the live address as website. Push main and watch the tests on GitHub until they are green.\
+8\. Give me both addresses.\
+\
+Drafted with Claude
+```
+
+Recorded approval for the exact Workers Free address and public repository after the live, privacy and clean-install checks.
