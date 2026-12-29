@@ -69,3 +69,12 @@ test("explicit verdict demands get local evidence even with a valid model answer
   assert.equal(checked[0].kind, "Review needed");
   assert.equal(checked[1], item);
 });
+
+test("words copied from the prompt are not shown as an explanation", () => {
+  const [{content}] = inputFor([line]).messages;
+  const sentence = content.match(/[A-Z][^."]+\./)[0];
+  const [copied, own] = guard([line, line], [{...item, meaning:sentence}, item]);
+  assert.equal(copied.kind, "Review needed");
+  assert.match(copied.meaning, /\/test/);
+  assert.equal(own, item);
+});

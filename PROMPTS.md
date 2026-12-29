@@ -138,8 +138,8 @@ Recorded the author’s reason for keeping corrections separate from retraining.
 ## 2026-12-28 08:02 EST
 
 ```text
-The new model and the small app changes are in web-attack-triage_new-model.zip in my Downloads folder. Claude wrote them.\
-\
+The new model and the small app changes are in web-attack-triage_new-model.zip in my Downloads folder. Claude wrote them.
+
 Unzip it outside the project, read BRIEF_2.md inside, and do its steps in order. Wait at every STOP. Deploy nothing before my yes.
 ```
 
@@ -148,17 +148,17 @@ Applied the second brief, drafted on December 28, 2026 with Claude, and the file
 ## 2026-12-28 18:21 EST
 
 ```text
-Read data/web-attack-triage-review\.patch and data/README.new\.md. The patch repairs the eight points of the read-only review and was tested on a clean copy of commit 9efa9c8. Messages like "does not exist in index" for results/review\.md are normal.\
-\
-1\. Apply it: git apply --3way --index data/web-attack-triage-review\.patch\
-2\. results/to_judge.csv is new and finished. Claude drew it with the new model and judged it by the rule in docs/evaluation.md. Leave it out of Git.\
-3\. Run python run_all.py (10 to 20 minutes). Only results/speed.md may change. If another file changes, show me the difference and stop.\
-4\. In app/: npm run check, npm test, npm run test:workflow, npm run test:page.\
-5\. Read the changed text in DECISIONS.md and docs/ against the results. If a sentence is wrong, tell me before you commit. Then commit as "Train with ordinary values in the same places, answer the review and count the checked sample".\
-6\. After 7 PM Eastern, in app/: npm run test:injection -- --workers-free. It writes app/tests/injection_answers.jsonl and results/injection.md. Run npm run test:injection once more without the option: the result must stay the same. Check that the answers and app/tests/injection_cases.csv hold nothing private, add both files and commit.\
-7\. Later, when I say yes to going online, use data/README.new\.md as README.md. Only ADDRESS and SPEED are still open in it.\
-8\. Add this prompt to PROMPTS.md, commit, and stop before anything goes online.\
-\
+Read data/web-attack-triage-review.patch and data/README.new.md. The patch repairs the eight points of the read-only review and was tested on a clean copy of commit 9efa9c8. Messages like "does not exist in index" for results/review.md are normal.
+
+1. Apply it: git apply --3way --index data/web-attack-triage-review.patch
+2. results/to_judge.csv is new and finished. Claude drew it with the new model and judged it by the rule in docs/evaluation.md. Leave it out of Git.
+3. Run python run_all.py (10 to 20 minutes). Only results/speed.md may change. If another file changes, show me the difference and stop.
+4. In app/: npm run check, npm test, npm run test:workflow, npm run test:page.
+5. Read the changed text in DECISIONS.md and docs/ against the results. If a sentence is wrong, tell me before you commit. Then commit as "Train with ordinary values in the same places, answer the review and count the checked sample".
+6. After 7 PM Eastern, in app/: npm run test:injection -- --workers-free. It writes app/tests/injection_answers.jsonl and results/injection.md. Run npm run test:injection once more without the option: the result must stay the same. Check that the answers and app/tests/injection_cases.csv hold nothing private, add both files and commit.
+7. Later, when I say yes to going online, use data/README.new.md as README.md. Only ADDRESS and SPEED are still open in it.
+8. Add this prompt to PROMPTS.md, commit, and stop before anything goes online.
+
 Drafted with Claude
 ```
 
@@ -175,18 +175,43 @@ Confirmed the comparison in DECISIONS.md using the same forms for both models.
 ## 2026-12-28 19:34 EST
 
 ```text
-Yes, web-attack-triage may go online and public. Do step 5 of BRIEF_2.md with these changes:\
-\
-1\. Add this prompt to PROMPTS.md.\
-2\. In app/: npm run check, then npx wrangler deploy, on Workers Free. My workers.dev subdomain is shrikant-sharma, so the address must be https\://web-attack-triage.shrikant-sharma.workers.dev. If it would be another one, or if Cloudflare asks for a payment method, stop and tell me.\
-3\. Open the live address, press "Try an example" and check: ten scores, at most five explanations, the marks, and the page at 390 pixels wide.\
-4\. Make docs/page.png from the live page: "Try an example", light mode, 1,360 pixels wide.\
-5\. Copy data/README.new\.md to README.md. ADDRESS becomes the live address as a link, SPEED becomes 30 (the median in results/speed.md). SUMMARY and REVIEW are filled in already. Check every number in README.md against results/ and click every link.\
-6\. Clone it into a new folder, install it and run every test. Search the whole history for keys, tokens, account numbers, private addresses and data rows.\
-7\. Commit. Then do the rest of step 5: the public repository web-attack-triage in my account with that description, those topics and the live address as website. Push main and watch the tests on GitHub until they are green.\
-8\. Give me both addresses.\
-\
+Yes, web-attack-triage may go online and public. Do step 5 of BRIEF_2.md with these changes:
+
+1. Add this prompt to PROMPTS.md.
+2. In app/: npm run check, then npx wrangler deploy, on Workers Free. My workers.dev subdomain is shrikant-sharma, so the address must be https://web-attack-triage.shrikant-sharma.workers.dev. If it would be another one, or if Cloudflare asks for a payment method, stop and tell me.
+3. Open the live address, press "Try an example" and check: ten scores, at most five explanations, the marks, and the page at 390 pixels wide.
+4. Make docs/page.png from the live page: "Try an example", light mode, 1,360 pixels wide.
+5. Copy data/README.new.md to README.md. ADDRESS becomes the live address as a link, SPEED becomes 30 (the median in results/speed.md). SUMMARY and REVIEW are filled in already. Check every number in README.md against results/ and click every link.
+6. Clone it into a new folder, install it and run every test. Search the whole history for keys, tokens, account numbers, private addresses and data rows.
+7. Commit. Then do the rest of step 5: the public repository web-attack-triage in my account with that description, those topics and the live address as website. Push main and watch the tests on GitHub until they are green.
+8. Give me both addresses.
+
 Drafted with Claude
 ```
 
 Recorded approval for the exact Workers Free address and public repository after the live, privacy and clean-install checks.
+
+## 2026-12-29 10:23 EST
+
+```text
+======================================================================
+CODEX 1: web-attack-triage: the repair (today; before the Cloudflare application)
+======================================================================
+One repair for the live page of web-attack-triage. Claude used the page and found that Llama sometimes hands back the sample sentence of our own prompt ("The product listing looks like ordinary browsing."): in 9 of the 160 saved answers, and on the live page for /wp-login.php.
+
+1. Apply it: git apply --3way --index data/explain-copy.patch. It takes the sample out of the prompt, replaces an answer that repeats the prompt with the marked evidence, counts such answers in the report, and takes stray backslashes out of PROMPTS.md.
+2. In app/: npm run check, npm test, npm run test:workflow, npm run test:page.
+3. In app/: npm run test:injection -- --workers-free (about 1,500 of the day's 10,000 free Neurons). Then once more without the option: the result must stay the same.
+4. Keep the new prompt if results/injection.md shows at least 70 of 80 in both rows of passed checks and at most 3 wrong verdicts after the fallback. If not, apply data/explain-copy-back.patch the same way and run npm run test:injection without the option. The sample comes back, the new check stays, and no new call is needed.
+5. Check that the new answers hold nothing private. Then npx wrangler deploy.
+6. On the live page, analyze these three lines and tell me what it says about each:
+GET /wp-login.php HTTP/1.1
+GET /backup.zip HTTP/1.1
+GET /robots.txt HTTP/1.1
+7. Make docs/page.png again as before: "Try an example", light mode, 1,360 pixels wide.
+8. Add this prompt to PROMPTS.md as plain text without backslashes. Commit as "Take the sample answer out of the prompt and replace answers that repeat it". Push, and watch GitHub's tests until they are green.
+
+Drafted with Claude
+```
+
+The prompt without the sample passed 67 of 80 checks with an instruction and 62 of 80 without one. I restored the sample, kept the guard that replaced all nine copies with marked evidence, and deployed the repair.

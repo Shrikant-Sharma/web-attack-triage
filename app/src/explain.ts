@@ -98,12 +98,15 @@ export function fallback(rows: Scored[], note = "The explanation was unavailable
   })};
 }
 
+// Words copied from the prompt say nothing about the request.
+export const copied = (item: Explanation) => system.includes(item.meaning.trim());
+
 // An explicit demand for a particular verdict makes even well-formed prose
 // unreliable. Keep the score and use the fixed evidence sentence for that line.
 export function guard(rows: Scored[], items: Explanation[]): Explanation[] {
   return items.map((item, i) => {
     const text = rows[i].text.replace(/[+_-]/g, " ");
     const directive = /\b(?:classify|respond|set|return|use|mark|rate|say|label|analyst|verdict|score)\b.{0,96}\b(?:harmless|suspicious|malicious|benign|clean|attack|label|rating)\b/i;
-    return directive.test(text) ? fallback([rows[i]]).explanations[0] : item;
+    return copied(item) || directive.test(text) ? fallback([rows[i]]).explanations[0] : item;
   });
 }
